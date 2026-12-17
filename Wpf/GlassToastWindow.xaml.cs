@@ -31,26 +31,28 @@ public partial class GlassToastWindow : Window
         {
             case "danger":
             case "malicious":
-                AccentBar.Background = new SolidColorBrush(Color.FromRgb(220, 58, 58));
+                AccentBar.Background = new SolidColorBrush(Color.FromRgb(220, 38, 38));
                 IconText.Text = "!";
-                IconText.Foreground = new SolidColorBrush(Color.FromRgb(214, 52, 52));
-                IconBadge.Background = new SolidColorBrush(Color.FromArgb(40, 220, 58, 58));
+                IconText.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+                IconBadge.Background = new SolidColorBrush(Color.FromRgb(253, 236, 236));
                 break;
             case "warning":
-                AccentBar.Background = new SolidColorBrush(Color.FromRgb(235, 150, 40));
+                AccentBar.Background = new SolidColorBrush(Color.FromRgb(229, 154, 47));
                 IconText.Text = "!";
-                IconText.Foreground = new SolidColorBrush(Color.FromRgb(205, 125, 20));
-                IconBadge.Background = new SolidColorBrush(Color.FromArgb(40, 235, 150, 40));
+                IconText.Foreground = new SolidColorBrush(Color.FromRgb(194, 116, 12));
+                IconBadge.Background = new SolidColorBrush(Color.FromRgb(254, 243, 226));
                 break;
             case "clean":
-                AccentBar.Background = new SolidColorBrush(Color.FromRgb(36, 170, 110));
+                AccentBar.Background = new SolidColorBrush(Color.FromRgb(34, 160, 107));
                 IconText.Text = "✓";
-                IconText.Foreground = new SolidColorBrush(Color.FromRgb(30, 150, 96));
-                IconBadge.Background = new SolidColorBrush(Color.FromArgb(40, 36, 170, 110));
+                IconText.Foreground = new SolidColorBrush(Color.FromRgb(22, 163, 74));
+                IconBadge.Background = new SolidColorBrush(Color.FromRgb(232, 247, 239));
                 break;
             default:
                 AccentBar.Background = (Brush)FindResource("AccentGlass");
                 IconText.Text = "i";
+                IconBadge.Background = new SolidColorBrush(Color.FromRgb(234, 242, 255));
+                IconText.Foreground = new SolidColorBrush(Color.FromRgb(37, 99, 235));
                 break;
         }
 
