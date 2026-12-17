@@ -309,13 +309,24 @@ public static class SandboxService
                 throw new InvalidOperationException("CreateJobObject 失败：" + Marshal.GetLastWin32Error());
             }
 
-            // 4) 挂起方式启动（优先低完整性令牌）
+            // 4) 挂起方式启动：V1.1 安全强化——只允许低完整性 + 受限令牌，失败直接拒绝运行（绝不回退普通令牌）
             if (!TryStartSuspended(samplePath, runDir, out hProcess, out hThread))
             {
-                throw new InvalidOperationException("启动样本失败：" + Marshal.GetLastWin32Error());
+                throw new InvalidOperationException("无法在低完整性沙箱中启动样本，已拒绝执行（fail-closed）：" + Marshal.GetLastWin32Error());
             }
 
-            AssignProcessToJobObject(job, hProcess);
+            if (!AssignProcessToJobObject(job, hProcess))
+            {
+                TerminateProcess(hProcess, 1);
+                throw new InvalidOperationException("无法把样本进程加入 Job 沙箱，已拒绝执行：" + Marshal.GetLastWin32Error());
+            }
+
+            if (IsProcessInJob(hProcess, job, out var inJob) && !inJob)
+            {
+                TerminateProcess(hProcess, 1);
+                throw new InvalidOperationException("样本进程未处于 Job 沙箱中，已拒绝执行。");
+            }
+
             var rootPid = GetProcessId(hProcess);
             ResumeThread(hThread);
             executed = true;
@@ -927,9 +938,12 @@ public static class SandboxService
             0x00000008 /* ACTIVE_PROCESS */ |
             0x00000020 /* PRIORITY_CLASS */ |
             0x00000200 /* JOB_MEMORY */ |
+            0x00000100 /* PROCESS_MEMORY */ |
             0x00000400 /* DIE_ON_UNHANDLED_EXCEPTION */;
+        // 明确不设置 BREAKAWAY_OK / SILENT_BREAKAWAY_OK：沙箱内任何进程都不能脱离 Job 逃逸。
         info.BasicLimitInformation.ActiveProcessLimit = 12;
         info.JobMemoryLimit = new UIntPtr(512UL * 1024 * 1024);
+        info.ProcessMemoryLimit = new UIntPtr(256UL * 1024 * 1024);
         info.BasicLimitInformation.PriorityClass = 0x00004000; // BELOW_NORMAL_PRIORITY_CLASS
 
         var size = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
@@ -983,34 +997,27 @@ public static class SandboxService
                            0x00000200u /* CREATE_NEW_PROCESS_GROUP */ | 0x00004000u /* BELOW_NORMAL_PRIORITY_CLASS */;
         var si = new STARTUPINFOW { cb = (uint)Marshal.SizeOf<STARTUPINFOW>() };
 
-        // 先尝试低完整性令牌；失败退回普通令牌（仍然受 Job 限制）
+        // 只允许低完整性令牌启动；绝不回退到普通令牌，防止样本以用户权限逃逸沙箱
         var lowToken = TryCreateLowIntegrityToken();
-        if (lowToken != IntPtr.Zero)
+        if (lowToken == IntPtr.Zero)
         {
-            try
-            {
-                if (CreateProcessAsUserW(lowToken, null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out var pi))
-                {
-                    hProcess = pi.hProcess;
-                    hThread = pi.hThread;
-                    return true;
-                }
-            }
-            finally
-            {
-                CloseHandle(lowToken);
-            }
+            return false;
         }
 
-        cmd = new StringBuilder("\"" + samplePath + "\"");
-        if (CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out var pi2))
+        try
         {
-            hProcess = pi2.hProcess;
-            hThread = pi2.hThread;
-            return true;
+            if (CreateProcessAsUserW(lowToken, null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out var pi))
+            {
+                hProcess = pi.hProcess;
+                hThread = pi.hThread;
+                return true;
+            }
+            return false;
         }
-
-        return false;
+        finally
+        {
+            CloseHandle(lowToken);
+        }
     }
 
     private static IntPtr TryCreateLowIntegrityToken()
@@ -1061,7 +1068,15 @@ public static class SandboxService
                 return IntPtr.Zero;
             }
 
-            return hDup;
+            // 再剥离全部特权与管理员组：即使样本利用提权漏洞，也拿不到可写的用户对象和特权。
+            if (!CreateRestrictedToken(hDup, 0x00000001 /* DISABLE_MAX_PRIVILEGE */, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out var restricted))
+            {
+                CloseHandle(hDup);
+                return IntPtr.Zero;
+            }
+
+            CloseHandle(hDup);
+            return restricted;
         }
         catch
         {
@@ -1252,6 +1267,17 @@ public static class SandboxService
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool ConvertStringSidToSidW(string stringSid, out IntPtr sid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CreateRestrictedToken(IntPtr existingTokenHandle, uint flags,
+        uint disableSidCount, IntPtr sidsToDisable, uint deletePrivilegeCount, IntPtr privilegesToDelete,
+        uint restrictedSidCount, IntPtr sidsToRestrict, out IntPtr newTokenHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool IsProcessInJob(IntPtr processHandle, IntPtr jobHandle, out bool result);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateProcess(IntPtr hProcess, uint exitCode);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool SetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, IntPtr tokenInformation, uint tokenInformationLength);

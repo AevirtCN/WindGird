@@ -9,10 +9,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 程序图标（EXE 资源 + 任务栏/标题栏） -->
     <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0.0 Beta 公测版</InformationalVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>1.1.0 Beta 公测版</InformationalVersion>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
 
@@ -73,12 +73,50 @@
     <None Remove="Service\**" />
     <Page Remove="Service\**" />
 
+    <!-- WPF 独立工程是独立工程，不参与 UI 工程编译 -->
+    <Compile Remove="Wpf\**" />
+    <None Remove="Wpf\**" />
+    <Page Remove="Wpf\**" />
+    <ApplicationDefinition Remove="Wpf\**" />
+
     <!-- 安装器也是独立工程；不排掉的话它的 obj 生成文件会被卷进 UI 工程，出现重复成员 -->
     <Compile Remove="Installer\**" />
     <None Remove="Installer\**" />
     <Page Remove="Installer\**" />
     <ApplicationDefinition Remove="Installer\**" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- V1.1：WPF 混合渲染由独立 .NET Framework 4.8 WPF 宿主进程承载（全局液态玻璃、OOBE、右下角弹窗），
+         不把 .NET 8 Desktop 运行时打进载荷，保证安装包小于 Gitee 100MB 限制 -->
+    <ProjectReference Include="Wpf\WindGird.Wpf.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyWpfHostToBuild" AfterTargets="Build">
+    <PropertyGroup>
+      <WpfHostDir Condition="Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'==''">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48</WpfHostDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <WpfHostFiles Include="$(WpfHostDir)\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WpfHostFiles)" DestinationFiles="@(WpfHostFiles->'$(OutDir)WpfHost\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" Condition="Exists('$(WpfHostDir)')" />
+  </Target>
+
+  <Target Name="CopyWpfHostToPublish" AfterTargets="Publish">
+    <PropertyGroup>
+      <WpfHostDir Condition="Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'==''">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48</WpfHostDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <WpfHostPubFiles Include="$(WpfHostDir)\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WpfHostPubFiles)" DestinationFiles="@(WpfHostPubFiles->'$(PublishDir)WpfHost\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" Condition="Exists('$(WpfHostDir)')" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />

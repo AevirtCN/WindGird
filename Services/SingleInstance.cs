@@ -21,13 +21,16 @@ internal static class SingleInstance
     /// 返回 false 表示已经有实例在跑（请求已转发给它），本进程应当立刻退出。
     /// </summary>
     /// <param name="startupScan">启动时要扫的路径，可为空。</param>
-    public static bool TryAcquire(string? startupScan)
+    public static bool TryAcquire(string? startupScan, string? startupNavigate = null)
     {
         var mutex = new Mutex(true, MutexName, out var createdNew);
         if (!createdNew)
         {
             mutex.Dispose();
-            Forward(string.IsNullOrWhiteSpace(startupScan) ? "show" : "scan|" + startupScan);
+            var payload = !string.IsNullOrWhiteSpace(startupNavigate)
+                ? "navigate|" + startupNavigate
+                : string.IsNullOrWhiteSpace(startupScan) ? "show" : "scan|" + startupScan;
+            Forward(payload);
             return false;
         }
 
@@ -99,7 +102,16 @@ internal static class SingleInstance
             {
                 window.RestoreFromTray();
 
-                if (line.StartsWith("scan|", StringComparison.Ordinal))
+                if (line.StartsWith("navigate|", StringComparison.Ordinal))
+                {
+                    var tag = line[9..].Trim();
+                    if (tag.Length > 0)
+                    {
+                        AuditLog.Write("single", "dispatch-navigate", true, tag);
+                        window.NavigateTo(tag);
+                    }
+                }
+                else if (line.StartsWith("scan|", StringComparison.Ordinal))
                 {
                     var path = line[5..].Trim();
                     if (path.Length > 0)

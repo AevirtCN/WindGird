@@ -9,6 +9,7 @@ using WindGird.UI.Models;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Engine;
 using WindGird.UI.Services.Sharing;
+using WindGird.UI.Services.Wpf;
 
 namespace WindGird.UI.ViewModels;
 
@@ -796,6 +797,22 @@ public sealed partial class ScanViewModel : ObservableObject
         }
 
         IsSummaryVisible = true;
+
+        // 右下角 WPF 液态玻璃扫描提示（命中恶意用红色，干净用绿色）
+        if (s.Malicious > 0)
+        {
+            ToastCenter.Malicious("扫描完成 · 发现威胁",
+                $"已分析 {s.FilesScanned} 个文件，发现 {s.Malicious} 个恶意文件，建议立即隔离。",
+                "查看结果", () => App.MainWindow?.NavigateTo("scan"));
+        }
+        else if (s.Suspicious > 0)
+        {
+            ToastCenter.Warning("扫描完成 · 存在可疑项", $"已分析 {s.FilesScanned} 个文件，{s.Suspicious} 项可疑需要人工核实。");
+        }
+        else
+        {
+            ToastCenter.Clean("扫描完成 · 未发现威胁", $"已分析 {s.FilesScanned} 个文件，用时 {FormatDuration(s.Elapsed)}。");
+        }
     }
 
     public void Cancel()

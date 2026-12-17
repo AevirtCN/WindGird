@@ -68,6 +68,12 @@ public sealed class AppSettingsData
     /// <summary>沙箱观察窗口（秒）。窗口结束后强制结束样本进程树。</summary>
     public int SandboxTimeoutSeconds { get; set; } = 6;
 
+    /// <summary>全局液态玻璃（WPF 弹窗 / OOBE / 主界面 Acrylic 背景）。</summary>
+    public bool LiquidGlassEnabled { get; set; } = true;
+
+    /// <summary>浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）。</summary>
+    public bool BrowserDownloadGuardEnabled { get; set; } = true;
+
     // ================= 首次启动引导（OOBE）与样本共享 =================
 
     /// <summary>是否已经完成首次启动引导。未完成时启动会先打开 OOBE。</summary>
@@ -188,9 +194,9 @@ public static class AppSettings
     {
         var c = Current;
 
-        c.TimeoutSeconds = Math.Clamp(c.TimeoutSeconds, 5, 600);
-        c.MaliciousThreshold = Math.Clamp(c.MaliciousThreshold, 0.5, 0.99999);
-        c.HistoryLimit = Math.Clamp(c.HistoryLimit, 20, 5000);
+        c.TimeoutSeconds = WgCompat.Clamp(c.TimeoutSeconds, 5, 600);
+        c.MaliciousThreshold = WgCompat.Clamp(c.MaliciousThreshold, 0.5, 0.99999);
+        c.HistoryLimit = WgCompat.Clamp(c.HistoryLimit, 20, 5000);
 
         if (c.Theme is not ("System" or "Light" or "Dark"))
         {
@@ -207,8 +213,8 @@ public static class AppSettings
             c.ModelId = "v3.2";
         }
 
-        c.InferenceStrength = Math.Clamp(c.InferenceStrength, 0, 2);
-        c.SandboxTimeoutSeconds = Math.Clamp(c.SandboxTimeoutSeconds, 2, 20);
+        c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);
+        c.SandboxTimeoutSeconds = WgCompat.Clamp(c.SandboxTimeoutSeconds, 2, 20);
 
         if (c.PreferredUploadProvider is not ("github" or "gitee"))
         {
@@ -219,7 +225,7 @@ public static class AppSettings
         c.SampleRepoName = (c.SampleRepoName ?? "").Trim();
         if (string.IsNullOrWhiteSpace(c.SampleRepoOwner)) c.SampleRepoOwner = "AevirtCN";
         if (string.IsNullOrWhiteSpace(c.SampleRepoName)) c.SampleRepoName = "WindGird-Features";
-        c.SampleMaxSizeMb = Math.Clamp(c.SampleMaxSizeMb, 1, 200);
+        c.SampleMaxSizeMb = WgCompat.Clamp(c.SampleMaxSizeMb, 1, 200);
         c.GitHubOAuthClientId = (c.GitHubOAuthClientId ?? "").Trim();
         c.GiteeOAuthClientId = (c.GiteeOAuthClientId ?? "").Trim();
         c.GiteeOAuthClientSecret = (c.GiteeOAuthClientSecret ?? "").Trim();

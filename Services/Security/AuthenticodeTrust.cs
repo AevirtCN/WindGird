@@ -215,7 +215,7 @@ public static class AuthenticodeTrust
                 continue;
             }
 
-            var org = item[2..].Trim().Trim('"');
+            var org = item.Substring(2).Trim().Trim('"');
             return string.Equals(org, "Microsoft Corporation", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -256,7 +256,7 @@ public static class AuthenticodeTrust
 
                 var hash = new byte[cbHash];
                 Marshal.Copy(hashBuf, hash, 0, (int)cbHash);
-                var memberTag = Convert.ToHexString(hash);
+                var memberTag = WgCompat.Hex(hash);
 
                 IntPtr prev = IntPtr.Zero;
                 while (true)
@@ -457,7 +457,7 @@ public static class AuthenticodeTrust
     public static string DescribeTrust(string? pinnedThumbprint)
     {
         var pin = Normalize(string.IsNullOrWhiteSpace(pinnedThumbprint) ? DefaultPublisherThumbprint : pinnedThumbprint);
-        return $"受信任发布者：WindGird / Arisx Studio（指纹 {pin[..Math.Min(8, pin.Length)]}…）与 Microsoft Corporation";
+        return $"受信任发布者：WindGird / Arisx Studio（指纹 {pin.Substring(0, Math.Min(8, pin.Length))}…）与 Microsoft Corporation";
     }
 
     /// <summary>算一个文件的 SHA-256（信任放行分支里用来填结果卡）。</summary>
@@ -466,7 +466,7 @@ public static class AuthenticodeTrust
         try
         {
             using var stream = File.OpenRead(path);
-            return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            return WgCompat.Hex(WgCompat.Sha256FromStream(stream)).ToLowerInvariant();
         }
         catch
         {

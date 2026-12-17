@@ -49,7 +49,7 @@ public static class SampleRepoService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/1.1");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         return client;
     }
@@ -64,12 +64,9 @@ public static class SampleRepoService
                      ?? throw new InvalidOperationException($"尚未绑定 {OAuthService.ProviderName(provider)} 账户。");
         var token = await OAuthService.GetAccessTokenAsync(provider, ct);
 
-        var owner = AppSettings.Current.SampleRepoOwner.Trim();
-        var repo = AppSettings.Current.SampleRepoName.Trim();
-        if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(repo))
-        {
-            throw new InvalidOperationException("还没有配置目标样本库仓库（owner / repo）。");
-        }
+        // V1.1 起目标仓库固定为官方样本库，不再允许用户填写 owner/repo。
+        const string owner = BuiltinOAuthConfig.SampleRepoOwner;
+        const string repo = BuiltinOAuthConfig.SampleRepoName;
 
         var maxMb = Math.Clamp(AppSettings.Current.SampleMaxSizeMb, 1, 200);
         if (ctx.Data.Length == 0)
@@ -385,7 +382,7 @@ public static class SampleRepoService
             detectedAt = ctx.DetectedAt.ToString("O"),
             submittedAt = DateTimeOffset.Now.ToString("O"),
             submitter,
-            windgirdVersion = "1.0.0-beta",
+            windgirdVersion = "1.1.0-beta",
             source = "windgird-plus"
         };
     }

@@ -171,7 +171,7 @@ internal static class UploadSampleHelper
         });
         confirmPanel.Children.Add(new TextBlock
         {
-            Text = $"目标仓库：{settings.SampleRepoOwner}/{settings.SampleRepoName}　·　单文件上限 {maxMb} MB",
+            Text = $"目标仓库：{BuiltinOAuthConfig.SampleRepoOwner}/{BuiltinOAuthConfig.SampleRepoName}（固定官方样本库）　·　单文件上限 {maxMb} MB",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12
         });

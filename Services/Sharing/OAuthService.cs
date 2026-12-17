@@ -32,9 +32,31 @@ public static class OAuthService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/1.1");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         return client;
+    }
+
+    private static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+#if NETFRAMEWORK
+        ct.ThrowIfCancellationRequested();
+        return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+#else
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+#endif
+    }
+
+    private static async Task<System.Net.Sockets.TcpClient> AcceptWithCancellationAsync(System.Net.Sockets.TcpListener listener, CancellationToken ct)
+    {
+#if NETFRAMEWORK
+        using (ct.Register(() => { try { listener.Stop(); } catch { } }))
+        {
+            return await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+        }
+#else
+        return await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+#endif
     }
 
     public static string ProviderName(string provider) =>
@@ -42,11 +64,16 @@ public static class OAuthService
 
     // ================= GitHub Device Flow =================
 
-    public static async Task<DeviceCodeInfo> StartGitHubDeviceFlowAsync(string clientId, CancellationToken ct = default)
+    public static async Task<DeviceCodeInfo> StartGitHubDeviceFlowAsync(string? clientId = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(clientId))
         {
-            throw new InvalidOperationException("没有配置 GitHub OAuth App Client ID。请先在“OAuth 应用配置”里填写，或直接用访问令牌绑定。");
+            clientId = BuiltinOAuthConfig.ResolveGitHubClientId();
+        }
+
+        if (string.IsNullOrWhiteSpace(clientId))
+        {
+            throw new InvalidOperationException("内置 GitHub OAuth 应用尚未配置，请联系维护者在 BuiltinOAuthConfig 中填入 Client ID。");
         }
 
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -56,7 +83,7 @@ public static class OAuthService
         });
 
         using var response = await Http.PostAsync("https://github.com/login/device/code", content, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var body = await ReadBodyAsync(response, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new InvalidOperationException($"GitHub 设备码请求失败（{(int)response.StatusCode}）：{Truncate(body)}");
@@ -105,7 +132,7 @@ public static class OAuthService
             });
 
             using var response = await Http.PostAsync("https://github.com/login/oauth/access_token", content, ct);
-            var body = await response.Content.ReadAsStringAsync(ct);
+            var body = await ReadBodyAsync(response, ct);
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
 
@@ -200,7 +227,7 @@ public static class OAuthService
             while (!timeoutCts.IsCancellationRequested)
             {
                 status?.Invoke("等待浏览器回调…");
-                using var client = await listener.AcceptTcpClientAsync(timeoutCts.Token);
+                using var client = await AcceptWithCancellationAsync(listener, timeoutCts.Token);
                 using var stream = client.GetStream();
 
                 var requestLine = await ReadRequestLineAsync(stream, timeoutCts.Token);
@@ -252,15 +279,19 @@ public static class OAuthService
     }
 
     public static async Task<AccountRecord> ExchangeGiteeCodeAsync(
-        string clientId,
-        string clientSecret,
-        string redirectUri,
+        string? clientId,
+        string? clientSecret,
+        string? redirectUri,
         string code,
         CancellationToken ct = default)
     {
+        clientId = string.IsNullOrWhiteSpace(clientId) ? BuiltinOAuthConfig.ResolveGiteeClientId() : clientId.Trim();
+        clientSecret = string.IsNullOrWhiteSpace(clientSecret) ? BuiltinOAuthConfig.ResolveGiteeClientSecret() : clientSecret.Trim();
+        redirectUri = string.IsNullOrWhiteSpace(redirectUri) ? BuiltinOAuthConfig.ResolveGiteeRedirectUri() : redirectUri.Trim();
+
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
         {
-            throw new InvalidOperationException("没有配置 Gitee OAuth Client ID / Client Secret。请先在“OAuth 应用配置”里填写，或直接用访问令牌绑定。");
+            throw new InvalidOperationException("内置 Gitee OAuth 应用尚未配置，请联系维护者在 BuiltinOAuthConfig 中填入 Client ID / Client Secret。");
         }
 
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -273,7 +304,7 @@ public static class OAuthService
         });
 
         using var response = await Http.PostAsync("https://gitee.com/oauth/token", content, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var body = await ReadBodyAsync(response, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new InvalidOperationException($"Gitee 换取令牌失败（{(int)response.StatusCode}）：{Truncate(body)}");
@@ -384,18 +415,19 @@ public static class OAuthService
         if (string.Equals(provider, Gitee, StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(record.RefreshToken))
         {
-            var settings = AppSettings.Current;
+            var giteeClientId = BuiltinOAuthConfig.ResolveGiteeClientId();
+            var giteeSecret = BuiltinOAuthConfig.ResolveGiteeClientSecret();
             using var content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "refresh_token",
                 ["refresh_token"] = record.RefreshToken,
-                ["client_id"] = settings.GiteeOAuthClientId.Trim(),
-                ["client_secret"] = settings.GiteeOAuthClientSecret.Trim(),
+                ["client_id"] = giteeClientId,
+                ["client_secret"] = giteeSecret,
                 ["scope"] = "user_info projects"
             });
 
             using var response = await Http.PostAsync("https://gitee.com/oauth/token", content, ct);
-            var body = await response.Content.ReadAsStringAsync(ct);
+            var body = await ReadBodyAsync(response, ct);
             if (response.IsSuccessStatusCode)
             {
                 using var doc = JsonDocument.Parse(body);
@@ -429,7 +461,7 @@ public static class OAuthService
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/user");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await Http.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var body = await ReadBodyAsync(response, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new InvalidOperationException($"GitHub 令牌无效或权限不足（{(int)response.StatusCode}）：{Truncate(body)}");
@@ -451,7 +483,7 @@ public static class OAuthService
     {
         var url = "https://gitee.com/api/v5/user?access_token=" + Uri.EscapeDataString(token);
         using var response = await Http.GetAsync(url, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
+        var body = await ReadBodyAsync(response, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new InvalidOperationException($"Gitee 令牌无效或权限不足（{(int)response.StatusCode}）：{Truncate(body)}");
@@ -535,7 +567,7 @@ public static class OAuthService
     }
 
     private static string Truncate(string text, int max = 300) =>
-        string.IsNullOrEmpty(text) ? "(空)" : text.Length <= max ? text : text[..max] + "…";
+        string.IsNullOrEmpty(text) ? "(空)" : text.Length <= max ? text : text.Substring(0, max) + "…";
 
     private static async Task<string> ReadRequestLineAsync(NetworkStream stream, CancellationToken ct)
     {
@@ -545,7 +577,7 @@ public static class OAuthService
 
         while (total < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), ct);
+            var read = await stream.ReadAsync(buffer, total, buffer.Length - total, ct);
             if (read <= 0)
             {
                 break;
@@ -553,8 +585,8 @@ public static class OAuthService
 
             total += read;
             sb.Append(Encoding.ASCII.GetString(buffer, total - read, read));
-            if (sb.ToString().Contains("\r\n\r\n", StringComparison.Ordinal) ||
-                sb.ToString().Contains("\n\n", StringComparison.Ordinal))
+            if (sb.ToString().IndexOf("\r\n\r\n", StringComparison.Ordinal) >= 0 ||
+                sb.ToString().IndexOf("\n\n", StringComparison.Ordinal) >= 0)
             {
                 break;
             }
@@ -562,14 +594,14 @@ public static class OAuthService
 
         var all = sb.ToString();
         var lineEnd = all.IndexOf('\n');
-        var line = lineEnd >= 0 ? all[..lineEnd].Trim() : all.Trim();
+        var line = lineEnd >= 0 ? all.Substring(0, lineEnd).Trim() : all.Trim();
         return line;
     }
 
     private static string ExtractPath(string requestLine)
     {
         // GET /oauth/gitee/callback?code=xxx&state=yyy HTTP/1.1
-        var parts = requestLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var parts = requestLine.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
         return parts.Length >= 2 ? parts[1] : "/";
     }
 
@@ -582,12 +614,12 @@ public static class OAuthService
             return result;
         }
 
-        var query = pathAndQuery[(qIndex + 1)..];
-        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        var query = pathAndQuery.Substring(qIndex + 1);
+        foreach (var pair in query.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var eq = pair.IndexOf('=');
-            var key = eq >= 0 ? pair[..eq] : pair;
-            var value = eq >= 0 ? pair[(eq + 1)..] : string.Empty;
+            var key = eq >= 0 ? pair.Substring(0, eq) : pair;
+            var value = eq >= 0 ? pair.Substring(eq + 1) : string.Empty;
             result[Uri.UnescapeDataString(key.Replace('+', ' '))] =
                 Uri.UnescapeDataString(value.Replace('+', ' '));
         }
@@ -614,8 +646,8 @@ public static class OAuthService
             "Connection: close\r\n" +
             $"Content-Length: {bytes.Length}\r\n\r\n");
 
-        await stream.WriteAsync(header, ct);
-        await stream.WriteAsync(bytes, ct);
-        await stream.FlushAsync(ct);
+        await stream.WriteAsync(header, 0, header.Length, ct);
+        await stream.WriteAsync(bytes, 0, bytes.Length, ct);
+        await stream.FlushAsync();
     }
 }

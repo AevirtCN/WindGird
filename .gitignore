@@ -24,16 +24,3 @@ signing/*.p12
 
 # 模型权重单独放在 windgird-model 仓库
 training/checkpoints/
-# 旧版 V3 忽略规则（合并自历史提交）
-__pycache__/
-*.py[cod]
-*.pkl
-*.zip
-malware_samples/
-dataset_*.csv
-.DS_Store
-Thumbs.db
-*.pth
-*.npz
-local_scanner*.py
-quantize_v3.py

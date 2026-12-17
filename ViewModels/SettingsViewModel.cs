@@ -6,6 +6,7 @@ using WindGird.UI.Services.Engine;
 using WindGird.UI.Services.Pe;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Security;
+using WindGird.UI.Services.Sharing;
 
 namespace WindGird.UI.ViewModels;
 
@@ -109,6 +110,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private double sampleMaxSizeMb = 24;
+
+    [ObservableProperty]
+    private bool liquidGlassEnabled = true;
+
+    [ObservableProperty]
+    private bool browserGuardEnabled = true;
 
     private bool _loading;
 
@@ -255,6 +262,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             SampleRepoOwner = c.SampleRepoOwner;
             SampleRepoName = c.SampleRepoName;
             SampleMaxSizeMb = c.SampleMaxSizeMb;
+            LiquidGlassEnabled = c.LiquidGlassEnabled;
+            BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
         }
         finally
         {
@@ -375,9 +384,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.SampleUploadConsent = SampleUploadConsent;
         c.AutoUploadSamples = AutoUploadSamples && SampleUploadConsent;
         c.PreferredUploadProvider = UploadProviderIndex == 1 ? "gitee" : "github";
-        c.SampleRepoOwner = SampleRepoOwner.Trim();
-        c.SampleRepoName = SampleRepoName.Trim();
+        c.SampleRepoOwner = BuiltinOAuthConfig.SampleRepoOwner;
+        c.SampleRepoName = BuiltinOAuthConfig.SampleRepoName;
         c.SampleMaxSizeMb = (int)Math.Round(double.IsNaN(SampleMaxSizeMb) ? 24 : SampleMaxSizeMb);
+        c.LiquidGlassEnabled = LiquidGlassEnabled;
+        c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
         c.Theme = ThemeIndex switch
         {
             1 => "Light",
@@ -396,6 +407,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         ApplyRealtime();
         ApplySignerTrust();
+
+        // 浏览器下载防护即时启停
+        if (c.BrowserDownloadGuardEnabled) Services.Browser.BrowserDownloadGuard.Instance.Start();
+        else Services.Browser.BrowserDownloadGuard.Instance.Stop();
         RefreshModelInfo();
         OnPropertyChanged(nameof(GateModeText));
 

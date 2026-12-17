@@ -375,32 +375,30 @@
                                   OffContent="已关闭：只在扫描结果或隔离区手动提交"
                                   IsOn="{x:Bind ViewModel.AutoUploadSamples, Mode=TwoWay}" />
 
-                    <Grid ColumnSpacing="12" RowSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <ComboBox Grid.Row="0" Grid.Column="0" Header="优先平台"
-                                  HorizontalAlignment="Stretch"
-                                  SelectedIndex="{x:Bind ViewModel.UploadProviderIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="GitHub" />
-                            <ComboBoxItem Content="Gitee" />
-                        </ComboBox>
-                        <TextBox Grid.Row="0" Grid.Column="1" Header="目标仓库 owner"
-                                 Text="{x:Bind ViewModel.SampleRepoOwner, Mode=TwoWay}" />
-                        <TextBox Grid.Row="0" Grid.Column="2" Header="目标仓库 repo"
-                                 Text="{x:Bind ViewModel.SampleRepoName, Mode=TwoWay}" />
-                        <NumberBox Grid.Row="1" Grid.Column="0" Header="单样本上限（MB）"
-                                   Minimum="1" Maximum="200" SmallChange="1"
-                                   SpinButtonPlacementMode="Compact"
-                                   Value="{x:Bind ViewModel.SampleMaxSizeMb, Mode=TwoWay}" />
-                    </Grid>
+                    <Border Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="8" Padding="12"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="固定目标样本库（无需填写仓库所有者）" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="https://github.com/AevirtCN/WindGird-Features" FontSize="12"
+                                           Foreground="#2B6CF6" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                        </Border>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" Header="优先平台"
+                                      HorizontalAlignment="Stretch"
+                                      SelectedIndex="{x:Bind ViewModel.UploadProviderIndex, Mode=TwoWay}">
+                                <ComboBoxItem Content="GitHub" />
+                                <ComboBoxItem Content="Gitee" />
+                            </ComboBox>
+                            <NumberBox Grid.Column="1" Header="单样本上限（MB）"
+                                       Minimum="1" Maximum="200" SmallChange="1"
+                                       SpinButtonPlacementMode="Compact"
+                                       Value="{x:Bind ViewModel.SampleMaxSizeMb, Mode=TwoWay}" />
+                        </Grid>
 
                     <views:AccountBindPanel x:Name="AccountPanel" />
 
@@ -418,13 +416,19 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="外观" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="外观与体验" FontSize="15" FontWeight="SemiBold" />
 
                     <ComboBox Header="主题" SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
                         <ComboBoxItem Content="跟随系统" />
                         <ComboBoxItem Content="浅色" />
                         <ComboBoxItem Content="深色" />
                     </ComboBox>
+                    <ToggleSwitch Header="全局液态玻璃（WPF 弹窗 / OOBE / Acrylic 主窗口）"
+                                  IsOn="{x:Bind ViewModel.LiquidGlassEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch Header="浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）"
+                                  OnContent="已开启：64 线程预取到沙箱预检，恶意时取消下载并弹窗"
+                                  OffContent="已关闭：不监控浏览器下载"
+                                  IsOn="{x:Bind ViewModel.BrowserGuardEnabled, Mode=TwoWay}" />
 
                     <TextBlock Text="主题与结论配色在启动时读取，修改后需要重启应用才能完全生效。"
                                FontSize="11"
@@ -474,7 +478,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.0.0 Beta 公测版（WinUI 3 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.1.0 Beta 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

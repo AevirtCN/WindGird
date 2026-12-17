@@ -194,25 +194,25 @@
                                           OffContent="已关闭：只在扫描结果 / 隔离区手动点“提交样本”" />
                             <TextBlock Text="上传流程：检查样本库是否已有相同 SHA-256 → 在你的账户下 fork 目标仓库（若目标就是你的仓库则跳过）→ 新建 samples/ 分支 → 提交样本文件与 meta.json → 向目标仓库创建 Pull Request。"
                                        Style="{StaticResource HintText}" />
-                            <Grid ColumnSpacing="12" RowSpacing="8">
+                            <Border Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="8" Padding="12"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="固定目标样本库（无需填写所有者）" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock Text="https://github.com/AevirtCN/WindGird-Features" FontSize="12"
+                                               Foreground="#2B6CF6" IsTextSelectionEnabled="True" />
+                                </StackPanel>
+                            </Border>
+                            <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <ComboBox x:Name="ProviderBox" Grid.Row="0" Grid.Column="0" Header="优先平台"
+                                <ComboBox x:Name="ProviderBox" Grid.Column="0" Header="优先平台"
                                           HorizontalAlignment="Stretch" SelectionChanged="ProviderBox_SelectionChanged">
                                     <ComboBoxItem Content="GitHub" />
                                     <ComboBoxItem Content="Gitee" />
                                 </ComboBox>
-                                <TextBox x:Name="RepoOwnerBox" Grid.Row="0" Grid.Column="1" Header="目标仓库 owner" />
-                                <TextBox x:Name="RepoNameBox" Grid.Row="0" Grid.Column="2" Header="目标仓库 repo" />
-                                <NumberBox x:Name="MaxSizeBox" Grid.Row="1" Grid.Column="0" Header="单样本上限（MB）"
+                                <NumberBox x:Name="MaxSizeBox" Grid.Column="1" Header="单样本上限（MB）"
                                            Minimum="1" Maximum="200" SmallChange="1" SpinButtonPlacementMode="Compact" />
                             </Grid>
                         </StackPanel>
@@ -222,7 +222,7 @@
                         <StackPanel Spacing="12">
                             <TextBlock Text="账户绑定（OAuth 或访问令牌）" FontSize="15" FontWeight="SemiBold" />
                             <views:AccountBindPanel x:Name="AccountPanel" />
-                            <TextBlock Text="没有 OAuth 应用凭据也没关系：可以直接粘贴 Personal Access Token（GitHub: public_repo / repo，Gitee: projects）完成绑定。凭据只保存在本机。"
+                            <TextBlock Text="点击授权会直接用浏览器打开 GitHub / Gitee 授权页，不需要填写 Client ID 或其他应用凭据；凭据只保存在本机。"
                                        Style="{StaticResource HintText}" />
                         </StackPanel>
                     </Border>

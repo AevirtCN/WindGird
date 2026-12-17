@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using WindGird.UI.Services;
+using WindGird.UI.Services.Wpf;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Tray;
 
@@ -125,18 +126,22 @@ public partial class App : Application
         // 资源管理器右键菜单 / 命令行：--scan "<路径>"
         // 路径原样交给扫描页，命令行里不做任何解析和拼接。
         string? startupScan = null;
+        string? startupNavigate = null;
         for (var i = 0; i < argv.Length - 1; i++)
         {
             if (string.Equals(argv[i], "--scan", StringComparison.OrdinalIgnoreCase))
             {
                 startupScan = argv[i + 1];
-                break;
+            }
+            else if (string.Equals(argv[i], "--navigate", StringComparison.OrdinalIgnoreCase))
+            {
+                startupNavigate = argv[i + 1];
             }
         }
 
         // 单实例：已经有 WindGird 在跑就把请求转过去（扫这个路径 / 把窗口叫出来），自己退出。
         // 不拦的话，第二次启动会多一份托盘图标和一套实时防护监听，两套抢文件句柄。
-        if (!Services.SingleInstance.TryAcquire(startupScan))
+        if (!Services.SingleInstance.TryAcquire(startupScan, startupNavigate))
         {
             Exit();
             return;
@@ -147,12 +152,29 @@ public partial class App : Application
         // 如果上次被硬杀在门桌面上，先把桌面拉回 Default 再建窗口
         Services.Security.GateSentinel.HealOnStartup();
 
-        // 首次启动引导（OOBE）：未完成或显式 --oobe 时先展示，取消则退出。
+        // 首次启动引导（OOBE）：V1.1 统一使用 WPF 液态玻璃 OOBE；未完成或显式 --oobe 时先展示，取消则退出。
         var forceOobe = argv.Any(a => string.Equals(a, "--oobe", StringComparison.OrdinalIgnoreCase));
         if (forceOobe || !AppSettings.Current.OobeCompleted)
         {
-            var oobe = new Views.OobeWindow();
-            var completed = await oobe.ShowAsync();
+            var completed = false;
+            try
+            {
+                completed = await Services.Wpf.WpfBridge.ShowOobeAsync();
+                if (completed)
+                {
+                    // WPF OOBE 与主程序共享同一份 settings.json / accounts.dat，
+                    // 重新载入，避免主程序持有的旧静态缓存把刚保存的配置覆盖掉。
+                    AppSettings.Load();
+                    Services.Sharing.AccountStore.Reload();
+                }
+            }
+            catch (Exception ex)
+            {
+                AuditLog.Write("oobe", "wpf-failed", false, ex.ToString());
+                var oobe = new Views.OobeWindow();
+                completed = await oobe.ShowAsync();
+            }
+
             if (!completed)
             {
                 AuditLog.Write("oobe", "cancelled", true, forceOobe ? "--oobe" : "first-run");
@@ -161,21 +183,49 @@ public partial class App : Application
             }
         }
 
-        LaunchMain();
+        LaunchMain(startupNavigate);
     }
 
     /// <summary>从设置页重新运行首次引导。返回 true 表示用户完成并保存了配置。</summary>
     public static async Task<bool> RunOobeAsync()
     {
-        var oobe = new Views.OobeWindow();
-        return await oobe.ShowAsync();
+        bool ok;
+        try
+        {
+            ok = await Services.Wpf.WpfBridge.ShowOobeAsync();
+        }
+        catch
+        {
+            var oobe = new Views.OobeWindow();
+            ok = await oobe.ShowAsync();
+        }
+
+        if (ok)
+        {
+            AppSettings.Load();
+            Services.Sharing.AccountStore.Reload();
+            ToastCenter.SyncFromSettings();
+        }
+        return ok;
     }
 
     /// <summary>创建主窗口、托盘并启动实时防护（首次启动会在 OOBE 完成后才走到这里）。</summary>
-    private static void LaunchMain()
+    private static void LaunchMain(string? startupNavigate = null)
     {
+        Services.Wpf.WpfBridge.Initialize();
         MainWindow = new MainWindow();
         MainWindow.Activate();
+        if (!string.IsNullOrWhiteSpace(startupNavigate))
+        {
+            MainWindow.NavigateTo(startupNavigate);
+        }
+
+        // 等主界面首帧就绪后，让仍未关闭的 WPF OOBE 玻璃窗淡出，完成从 OOBE 到概览页的补间交接。
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(650);
+            Services.Wpf.WpfBridge.CompleteOobeTransition();
+        });
 
         // 任务栏托盘常驻：关窗口只是收起来，防护继续跑；真正退出必须从托盘菜单或“退出”项并过验证。
         var tray = new TrayIcon(
@@ -198,6 +248,8 @@ public partial class App : Application
 
 
         StartRealtimeGuard();
+        Services.Browser.BrowserDownloadGuard.Instance.Start();
+        ToastCenter.Info("WindGird Plus 已启动", "实时防护、浏览器下载预检与 WPF 液态玻璃提示已就绪。", "clean");
     }
 
     /// <summary>
@@ -209,9 +261,12 @@ public partial class App : Application
         var guard = RealtimeGuard.Instance;
         guard.MaliciousDetected += entry =>
         {
-            TrayLifecycle.Balloon(
-                "WindGird 已拦截可疑程序",
-                $"{entry.FileName} 得分 {entry.Score:0.0000}，已加密移入隔离区。");
+            Services.Wpf.WpfBridge.Toast(
+                "已拦截可疑程序",
+                $"{entry.FileName} 得分 {entry.Score:0.0000}，已加密移入隔离区。",
+                "danger",
+                "打开隔离区",
+                () => MainWindow?.NavigateTo("quarantine"));
 
             TrayLifecycle.SetTooltip($"WindGird Plus · 已隔离 {guard.QuarantinedCount} 个");
         };

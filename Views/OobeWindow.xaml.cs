@@ -108,8 +108,6 @@ public sealed partial class OobeWindow : Window
         ConsentCheck.IsOn = c.SampleUploadConsent;
         AutoUploadCheck.IsOn = c.AutoUploadSamples;
         ProviderBox.SelectedIndex = string.Equals(c.PreferredUploadProvider, "gitee", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-        RepoOwnerBox.Text = c.SampleRepoOwner;
-        RepoNameBox.Text = c.SampleRepoName;
         MaxSizeBox.Value = c.SampleMaxSizeMb;
         AccountPanel.SetProvider(c.PreferredUploadProvider);
         AccountPanel.AccountChanged += () => { };
@@ -228,12 +226,7 @@ public sealed partial class OobeWindow : Window
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(RepoOwnerBox.Text) || string.IsNullOrWhiteSpace(RepoNameBox.Text))
-            {
-                ShowError("请填写目标样本库仓库的 owner 与 repo。");
-                return;
             }
-        }
 
         if (_step < StepCount - 1)
         {
@@ -274,8 +267,8 @@ public sealed partial class OobeWindow : Window
             c.SampleUploadConsent = ConsentCheck.IsOn;
             c.AutoUploadSamples = AutoUploadCheck.IsOn && ConsentCheck.IsOn;
             c.PreferredUploadProvider = ProviderBox.SelectedIndex == 1 ? "gitee" : "github";
-            c.SampleRepoOwner = RepoOwnerBox.Text.Trim();
-            c.SampleRepoName = RepoNameBox.Text.Trim();
+            c.SampleRepoOwner = BuiltinOAuthConfig.SampleRepoOwner;
+            c.SampleRepoName = BuiltinOAuthConfig.SampleRepoName;
             c.SampleMaxSizeMb = (int)Math.Round(double.IsNaN(MaxSizeBox.Value) ? 24 : MaxSizeBox.Value);
             c.OobeCompleted = true;
 
@@ -332,7 +325,7 @@ public sealed partial class OobeWindow : Window
 
         var shareText = !ConsentCheck.IsOn
             ? "不上传样本（已关闭）"
-            : $"允许上传（手动{(AutoUploadCheck.IsOn ? " + 自动" : "")}）→ {provider} @{account?.Login ?? "(未绑定)"} 的仓库 {RepoOwnerBox.Text.Trim()}/{RepoNameBox.Text.Trim()}";
+            : $"允许上传（手动{(AutoUploadCheck.IsOn ? " + 自动" : "")}）→ {provider} @{account?.Login ?? "(未绑定)"} → {BuiltinOAuthConfig.SampleRepoUrl}";
 
         SummaryText.Text =
             $"• 实时防护：{(RealtimeCheck.IsOn ? "开启" : "关闭")}　·　右键菜单：{(ShellCheck.IsOn ? "已加入" : "未加入")}\n" +

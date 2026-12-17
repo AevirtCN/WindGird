@@ -82,7 +82,7 @@ public static class AuditLog
                 };
 
                 var json = JsonSerializer.Serialize(record);
-                var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_lastHash + json))).ToLowerInvariant();
+                var hash = WgCompat.Hex(WgCompat.Sha256(Encoding.UTF8.GetBytes(_lastHash + json))).ToLowerInvariant();
                 record = null;
 
                 var line = $"{{\"t\":\"{DateTimeOffset.Now:O}\",\"area\":\"{Escape(area)}\",\"action\":\"{Escape(action)}\",\"ok\":{ok.ToString().ToLowerInvariant()},\"detail\":\"{Escape(detail)}\",\"prev\":\"{_lastHash}\",\"hash\":\"{hash}\"}}";
@@ -97,10 +97,10 @@ public static class AuditLog
     }
 
     private static string Escape(string? s) => (s ?? string.Empty)
-        .Replace("\\", "\\\\", StringComparison.Ordinal)
-        .Replace("\"", "\\\"", StringComparison.Ordinal)
-        .Replace("\r", " ", StringComparison.Ordinal)
-        .Replace("\n", " ", StringComparison.Ordinal);
+        .Replace("\\", "\\\\")
+        .Replace("\"", "\\\"")
+        .Replace("\r", " ")
+        .Replace("\n", " ");
 
     /// <summary>
     /// 校验哈希链的接续关系：第 N 条的 prev 必须等于第 N-1 条的 hash。

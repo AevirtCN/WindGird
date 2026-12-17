@@ -116,6 +116,14 @@ public static class AccountStore
         }
     }
 
+    public static void Reload()
+    {
+        lock (Gate)
+        {
+            _cache = null;
+        }
+    }
+
     public static void Clear()
     {
         lock (Gate)

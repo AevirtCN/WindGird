@@ -23,6 +23,20 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 720));
         TrySetWindowIcon();
 
+        // V1.1 全局液态玻璃：WinUI 主窗口套用 Acrylic 系统背景，配合 WPF 弹窗/OOBE 的玻璃层
+        try
+        {
+            if (AppSettings.Current.LiquidGlassEnabled)
+            {
+                SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
+                RootGrid.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            }
+        }
+        catch
+        {
+            // 不支持 DesktopAcrylicBackdrop 的旧系统保持默认背景
+        }
+
         ApplyTheme();
 
         AppWindow.Closing += OnAppWindowClosing;
