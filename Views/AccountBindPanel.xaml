@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="WindGird.UI.Views.AccountBindPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <StackPanel Spacing="10">
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <ComboBox x:Name="ProviderBox" Grid.Column="0" HorizontalAlignment="Stretch"
+                      SelectionChanged="ProviderBox_SelectionChanged">
+                <ComboBoxItem Content="GitHub" />
+                <ComboBoxItem Content="Gitee" />
+            </ComboBox>
+
+            <TextBlock x:Name="StatusText" Grid.Column="1" VerticalAlignment="Center"
+                       FontSize="12" TextWrapping="Wrap"
+                       Text="尚未绑定账户" />
+
+            <Button x:Name="OAuthButton" Grid.Column="2" Click="OAuthButton_Click"
+                    Style="{StaticResource AccentButtonStyle}" Content="OAuth 绑定" />
+
+            <Button x:Name="UnbindButton" Grid.Column="3" Click="UnbindButton_Click"
+                    Style="{StaticResource GhostButton}" Content="解绑" />
+        </Grid>
+
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <PasswordBox x:Name="TokenBox" Grid.Column="0" PlaceholderText="粘贴访问令牌（PAT）" />
+            <Button x:Name="PatButton" Grid.Column="1" Click="PatButton_Click"
+                    Style="{StaticResource GhostButton}" Content="用访问令牌绑定" />
+        </Grid>
+
+        <TextBlock x:Name="DetailText" FontSize="11" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                   Text="GitHub 需要 public_repo（或 repo）权限；Gitee 需要 projects 权限。令牌仅用 Windows DPAPI 加密保存在本机，只用于 fork / 提交样本 / 创建 Pull Request。" />
+
+        <Expander Header="OAuth 应用配置（可选，也可直接用访问令牌）">
+            <StackPanel Spacing="8" Padding="0,8,0,0">
+                <TextBox x:Name="GitHubClientIdBox" Header="GitHub OAuth App Client ID"
+                         PlaceholderText="Iv1.xxxxxxxxxxxxxxxx" />
+                <TextBox x:Name="GiteeClientIdBox" Header="Gitee OAuth 应用 Client ID"
+                         PlaceholderText="Gitee 应用 Client ID" />
+                <PasswordBox x:Name="GiteeSecretBox" Header="Gitee OAuth 应用 Client Secret"
+                             PlaceholderText="Client Secret" />
+                <TextBox x:Name="GiteeRedirectBox" Header="Gitee 授权回调地址"
+                         PlaceholderText="http://127.0.0.1:18320/oauth/gitee/callback" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Click="SaveConfigButton_Click" Style="{StaticResource GhostButton}"
+                            Content="保存 OAuth 应用配置" />
+                    <TextBlock VerticalAlignment="Center" FontSize="11"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                               Text="GitHub 用 Device Flow，不需要填 Secret；Gitee 需要在应用后台把回调地址登记成上面这一条。" />
+                </StackPanel>
+            </StackPanel>
+        </Expander>
+    </StackPanel>
+</UserControl>

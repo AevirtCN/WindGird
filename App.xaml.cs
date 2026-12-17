@@ -1,0 +1,228 @@
+using Microsoft.UI.Xaml;
+using WindGird.UI.Services;
+using WindGird.UI.Services.Realtime;
+using WindGird.UI.Services.Tray;
+
+namespace WindGird.UI;
+
+public partial class App : Application
+{
+    /// <summary>全局主窗口引用：FileOpenPicker 需要它的 HWND，页面间跳转也要用到。</summary>
+    public static MainWindow MainWindow { get; private set; } = null!;
+
+    /// <summary>
+    /// 启动参数 <c>--scan "&lt;路径&gt;"</c> 带进来的待扫路径。
+    /// 由主窗口在导航到扫描页时取走并清空，避免每次切页都重复触发。
+    /// </summary>
+    public static string? PendingScanPath { get; set; }
+
+    public App()
+    {
+        InitializeComponent();
+    }
+
+    /// <summary>校验自身签名；失败只警告不退出，避免把正常使用挡在门外。</summary>
+    private static void SelfSignatureCheck()
+    {
+        try
+        {
+            var pin = Services.AppSettings.Current.TrustedPublisherThumbprint;
+            var self = System.IO.Path.Combine(AppContext.BaseDirectory, "WindGird.dll");
+            var info = Services.Security.AuthenticodeTrust.Describe(self, pin);
+
+            Services.AuditLog.Write("trust", "startup-self-check", info.Pinned,
+                $"signed={info.Signed} pinned={info.Pinned} thumb={info.Thumbprint}");
+
+            if (!info.Pinned)
+            {
+                TrayLifecycle.Balloon("签名校验未通过",
+                    info.Signed
+                        ? "本程序签名有效，但证书指纹与配置不一致，可能被替换过。"
+                        : "本程序没有有效签名，可能被替换或篡改。",
+                    true);
+            }
+        }
+        catch
+        {
+            // 自检失败不影响启动
+        }
+    }
+
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        var argv = Environment.GetCommandLineArgs().Skip(1).ToArray();
+
+        // 急救入口：--gate-rescue
+        // 用在"点完危险操作之后屏幕一片空白、什么都点不了"的现场：
+        // 把残留的 WindGird 全部结束（它们的 KeepOnTop 会不停把桌面抢回门后），
+        // 再反复切回 Default，清掉 gate.lock，然后立刻退出。不建窗口、不加载模型。
+        if (argv.Length >= 1 && string.Equals(argv[0], "--gate-rescue", StringComparison.OrdinalIgnoreCase))
+        {
+            Services.Security.GateSentinel.RescueNow();
+            Exit();
+            return;
+        }
+
+        // 自检入口：--gate-selftest
+        // 跑一遍完整的"门桌面 → 20 秒无人输入 → 自动降级遮罩 → 超时 → 回 Default"链路，
+        // 用来验证"点完危险操作被锁在白屏里"这个问题真的修好了。跑完立刻退出。
+        if (argv.Length >= 1 && string.Equals(argv[0], "--gate-selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            // 把"无输入判定"压到 5 秒，超时 8 秒，整条链路十几秒就能验完
+            Environment.SetEnvironmentVariable("WINDGIRD_GATE_SILENT_SEC", "5");
+            var outcome = Services.Security.SecureDesktopGate
+                .ConfirmAsync("安全桌面自检", "这是一次自动自检，8 秒后自动结束，不需要输入。",
+                    TimeSpan.FromSeconds(8), 3)
+                .GetAwaiter().GetResult();
+            Services.AuditLog.Write("gate", "selftest", true,
+                $"outcome={outcome} inputDesktop={Services.Security.SecureDesktopGate.CurrentInputDesktopName()}");
+            Exit();
+            return;
+        }
+
+        // 右键菜单的静默开关，给脚本 / 部署用，不建窗口、不加载模型：
+        //   WindGird.exe --shell-register     加入“用 WindGird 扫描”
+        //   WindGird.exe --shell-unregister   移除
+        if (argv.Length >= 1)
+        {
+            var verb = argv[0];
+            if (string.Equals(verb, "--shell-register", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(verb, "--shell-unregister", StringComparison.OrdinalIgnoreCase))
+            {
+                // 注意用全等而不是 EndsWith("register")：--shell-unregister 也以 register 结尾
+                var register = string.Equals(verb, "--shell-register", StringComparison.OrdinalIgnoreCase);
+                try
+                {
+                    if (register)
+                    {
+                        Services.ShellIntegration.Register();
+                    }
+                    else
+                    {
+                        Services.ShellIntegration.Unregister();
+                    }
+
+                    Services.AuditLog.Write("shell", "cli", true, register ? "register" : "unregister");
+                }
+                catch (Exception ex)
+                {
+                    Services.AuditLog.Write("shell", "cli", false, ex.Message);
+                }
+
+                Exit();
+                return;
+            }
+        }
+
+        // 看门进程：上一次安全桌面没正常收场（主进程崩了 / 被杀了），由它把输入桌面切回去。
+        // 必须在建任何窗口之前处理，处理完直接退出。
+        if (Services.Security.GateSentinel.TryRunAsRecovery(argv))
+        {
+            Exit();
+            return;
+        }
+
+        // 资源管理器右键菜单 / 命令行：--scan "<路径>"
+        // 路径原样交给扫描页，命令行里不做任何解析和拼接。
+        string? startupScan = null;
+        for (var i = 0; i < argv.Length - 1; i++)
+        {
+            if (string.Equals(argv[i], "--scan", StringComparison.OrdinalIgnoreCase))
+            {
+                startupScan = argv[i + 1];
+                break;
+            }
+        }
+
+        // 单实例：已经有 WindGird 在跑就把请求转过去（扫这个路径 / 把窗口叫出来），自己退出。
+        // 不拦的话，第二次启动会多一份托盘图标和一套实时防护监听，两套抢文件句柄。
+        if (!Services.SingleInstance.TryAcquire(startupScan))
+        {
+            Exit();
+            return;
+        }
+
+        PendingScanPath = startupScan;
+
+        // 如果上次被硬杀在门桌面上，先把桌面拉回 Default 再建窗口
+        Services.Security.GateSentinel.HealOnStartup();
+
+        // 首次启动引导（OOBE）：未完成或显式 --oobe 时先展示，取消则退出。
+        var forceOobe = argv.Any(a => string.Equals(a, "--oobe", StringComparison.OrdinalIgnoreCase));
+        if (forceOobe || !AppSettings.Current.OobeCompleted)
+        {
+            var oobe = new Views.OobeWindow();
+            var completed = await oobe.ShowAsync();
+            if (!completed)
+            {
+                AuditLog.Write("oobe", "cancelled", true, forceOobe ? "--oobe" : "first-run");
+                Exit();
+                return;
+            }
+        }
+
+        LaunchMain();
+    }
+
+    /// <summary>从设置页重新运行首次引导。返回 true 表示用户完成并保存了配置。</summary>
+    public static async Task<bool> RunOobeAsync()
+    {
+        var oobe = new Views.OobeWindow();
+        return await oobe.ShowAsync();
+    }
+
+    /// <summary>创建主窗口、托盘并启动实时防护（首次启动会在 OOBE 完成后才走到这里）。</summary>
+    private static void LaunchMain()
+    {
+        MainWindow = new MainWindow();
+        MainWindow.Activate();
+
+        // 任务栏托盘常驻：关窗口只是收起来，防护继续跑；真正退出必须从托盘菜单或“退出”项并过验证。
+        var tray = new TrayIcon(
+            "WindGird Plus · 防护运行中",
+            "打开主窗口",
+            "退出 WindGird…",
+            () => MainWindow.RestoreFromTray(),
+            () => _ = MainWindow.RequestExitAsync(),
+            pauseText: () => Services.Realtime.RealtimePause.MenuText,
+            onPause: () => Services.Realtime.RealtimePause.Toggle());
+
+        // 启动自检：自己的签名是否有效、指纹是否还是我们钉死的那一张。
+        // 这条能在"程序被人替换成同名文件"时立刻冒出来，比事后看日志强。
+        SelfSignatureCheck();
+
+        var ico = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "WindGird.ico");
+        tray.Show(ico);
+        TrayLifecycle.Attach(tray);
+
+
+
+        StartRealtimeGuard();
+    }
+
+    /// <summary>
+    /// 起实时防护。放在托盘之后，命中时才能直接弹气泡。
+    /// 引擎是惰性加载的，第一次真正判定文件时才载入模型（约 300ms），不拖慢启动。
+    /// </summary>
+    private static void StartRealtimeGuard()
+    {
+        var guard = RealtimeGuard.Instance;
+        guard.MaliciousDetected += entry =>
+        {
+            TrayLifecycle.Balloon(
+                "WindGird 已拦截可疑程序",
+                $"{entry.FileName} 得分 {entry.Score:0.0000}，已加密移入隔离区。");
+
+            TrayLifecycle.SetTooltip($"WindGird Plus · 已隔离 {guard.QuarantinedCount} 个");
+        };
+
+        if (AppSettings.Current.RealtimeProtection)
+        {
+            guard.Start();
+        }
+    }
+}
+
+
+
+

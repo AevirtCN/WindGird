@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>WindGirdPlusSetup</AssemblyName>
+    <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
+    <Version>2.0.0</Version>
+    <AssemblyTitle>WindGird Plus 安装程序</AssemblyTitle>
+    <Product>WindGird Plus</Product>
+    <Company>WindGird</Company>
+
+    <!-- 单文件：运行时、WinForms、内嵌载荷全部塞进一个 exe -->
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 解包用 7-Zip（7z.exe 依赖 7z.dll）；目标机不需要装 7-Zip -->
+    <EmbeddedResource Include="..\Assets\7z.exe" LogicalName="boot.7z.exe" />
+    <EmbeddedResource Include="..\Assets\7z.dll" LogicalName="boot.7z.dll" />
+    <EmbeddedResource Include="..\Assets\WindGird-64.png" LogicalName="boot.logo.png" />
+    <!-- 真正的安装器目录（含 .NET 运行时与主程序载荷），由 build 脚本预先压好 -->
+    <EmbeddedResource Include="..\..\dist\setup-payload.7z" LogicalName="boot.setup.7z" Condition="Exists('..\..\dist\setup-payload.7z')" />
+  </ItemGroup>
+
+</Project>

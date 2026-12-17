@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="WindGird.UI.Views.TrustPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:WindGird.UI.Models"
+>
+
+    <Grid Padding="28,22,28,14" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock Text="信任区" Style="{StaticResource PageTitle}" />
+                <TextBlock Text="信任表按 SHA-256 命中：同一份文件换了路径也照样放行，篡改过的文件哈希不同则不会命中。"
+                           Style="{StaticResource PageSubtitle}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                <Button Style="{StaticResource GhostButton}" Click="AddFileButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE710;" FontSize="13" />
+                        <TextBlock Text="信任本地文件" FontSize="13" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource GhostButton}" Click="ClearButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE74D;" FontSize="13" />
+                        <TextBlock Text="清空信任" FontSize="13" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="16,10">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}"
+                           FontSize="12.5" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="信任表整体加密保存，修改都需要人工验证"
+                           Style="{StaticResource HintText}" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Border Style="{StaticResource CardBorder}"
+                    Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8" Padding="24">
+                    <FontIcon Glyph="&#xE73E;" FontSize="28"
+                              Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <TextBlock Text="还没有信任文件" FontSize="14" HorizontalAlignment="Center" />
+                    <TextBlock Text="扫描结果里点「加入信任区」，或用右上角按钮直接信任一个已知可靠的文件。"
+                               Style="{StaticResource HintText}" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <ListView ItemsSource="{x:Bind ViewModel.Entries, Mode=OneWay}"
+                      SelectionMode="None"
+                      Visibility="{x:Bind ViewModel.ListVisibility, Mode=OneWay}">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0,0,0,8" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:TrustEntry">
+                        <Border Style="{StaticResource CardBorder}" Padding="16,12">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0"
+                                        Width="34" Height="34"
+                                        CornerRadius="8"
+                                        VerticalAlignment="Center"
+                                        Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}">
+                                    <FontIcon Glyph="&#xE73E;" FontSize="15"
+                                              Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind FileName}" FontSize="13.5" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind SubText}" Style="{StaticResource HintText}" />
+                                    <TextBlock Text="{x:Bind Sha256}" Style="{StaticResource HintText}"
+                                               FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <Button Grid.Column="2"
+                                        Style="{StaticResource GhostButton}"
+                                        VerticalAlignment="Center"
+                                        Click="RemoveButton_Click"
+                                        Tag="{x:Bind Sha256}">
+                                    <TextBlock Text="移除" FontSize="12.5" />
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
+        <InfoBar Grid.Row="3"
+                 IsOpen="{x:Bind ViewModel.HasStatus, Mode=OneWay}"
+                 IsClosable="False"
+                 Severity="Success"
+                 Message="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
+    </Grid>
+</Page>

@@ -1,0 +1,232 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace WindGird.UI.Services;
+
+/// <summary>可调项。全部落盘到 %LOCALAPPDATA%\WindGird\settings.json。</summary>
+public sealed class AppSettingsData
+{
+    /// <summary>单次扫描的超时（秒）。超过后取消本次推理。</summary>
+    public int TimeoutSeconds { get; set; } = 60;
+
+    /// <summary>判定阈值。默认取 V3.2 在真实系统 PE 上 FPR=0.25% 的工作点。</summary>
+    public double MaliciousThreshold { get; set; } = 0.90;
+
+    /// <summary>
+    /// 写入这份配置时的模型代号。换模型后阈值量纲会变，
+    /// 老配置里的阈值必须跟着迁到新默认值，否则会把检出率白白压掉一截。
+    /// </summary>
+    public string ModelTag { get; set; } = "";
+
+    public int HistoryLimit { get; set; } = 200;
+
+    public string Theme { get; set; } = "Dark";
+
+    /// <summary>实时防护：挂在用户热目录上，文件落地即检测。默认开启。</summary>
+    public bool RealtimeProtection { get; set; } = true;
+
+    /// <summary>命中信任区时直接放行，跳过推理（默认关闭：仍然推理，只是不触发隔离）。</summary>
+    public bool SkipTrustedScan { get; set; }
+
+    /// <summary>由受信任发布者（本程序钉死指纹 / Microsoft Corporation）签名的文件直接放行（默认开）。</summary>
+    public bool TrustSignedPublisher { get; set; } = true;
+
+    /// <summary>钉死的发布者证书指纹；换证书只改这里。</summary>
+    public string TrustedPublisherThumbprint { get; set; } =
+        WindGird.UI.Services.Security.AuthenticodeTrust.DefaultPublisherThumbprint;
+
+    /// <summary>
+    /// 危险操作验证时是否切到独立内核桌面（实验项，默认关闭）。
+    /// 关：在当前桌面上做全屏遮罩——能看见、能输入，任何环境都能用。
+    /// 开：CreateDesktopW + SwitchDesktop，隔离性最强，但门桌面上没有 DWM 合成，
+    /// GDI 自绘可能拖死消息循环，远程软件也只镜像 Default 桌面（表现为白屏）。
+    /// 开了也仍有 45 秒无输入自动切回 + 看门进程兜底。
+    /// </summary>
+    public bool UseIndependentDesktop { get; set; }
+
+    /// <summary>扫描页右侧实时推理日志（默认开启）。也可以在扫描页手动折叠。</summary>
+    public bool LiveLogEnabled { get; set; } = true;
+
+    /// <summary>当前扫描使用的模型代号：v3.2 / v3.1。</summary>
+    public string ModelId { get; set; } = "v3.2";
+
+    /// <summary>推理强度：0 轻量 / 1 均衡 / 2 深度。</summary>
+    public int InferenceStrength { get; set; } = 1;
+
+    /// <summary>压缩包扫描：内嵌 7-Zip 内核解包后扫描包内文件。</summary>
+    public bool ArchiveScanEnabled { get; set; } = true;
+
+    /// <summary>数据叠加扫描：图片 / PDF / Office 文档尾部附加数据与内嵌 PE、宏。</summary>
+    public bool OverlayScanEnabled { get; set; } = true;
+
+    /// <summary>熵值检测：识别加密 / 高熵载荷。</summary>
+    public bool EntropyCheckEnabled { get; set; } = true;
+
+    /// <summary>沙箱检测：模型未命中但熵值 / 高危 API 字符串 / 叠加数据引擎发现可疑时，送沙箱做行为复核并决定是否隔离。</summary>
+    public bool SandboxCheckEnabled { get; set; } = true;
+
+    /// <summary>沙箱观察窗口（秒）。窗口结束后强制结束样本进程树。</summary>
+    public int SandboxTimeoutSeconds { get; set; } = 6;
+
+    // ================= 首次启动引导（OOBE）与样本共享 =================
+
+    /// <summary>是否已经完成首次启动引导。未完成时启动会先打开 OOBE。</summary>
+    public bool OobeCompleted { get; set; }
+
+    /// <summary>是否同意把发现的病毒样本上传到公开样本库。默认关闭，必须在界面明确同意。</summary>
+    public bool SampleUploadConsent { get; set; }
+
+    /// <summary>扫描/隔离区发现样本时是否自动上传（默认关闭，仅在已同意并绑定账户后生效）。</summary>
+    public bool AutoUploadSamples { get; set; }
+
+    /// <summary>优先使用的样本库平台：github / gitee。</summary>
+    public string PreferredUploadProvider { get; set; } = "github";
+
+    /// <summary>目标样本库仓库的 owner / repo（用户自己的仓库）。</summary>
+    public string SampleRepoOwner { get; set; } = "AevirtCN";
+
+    public string SampleRepoName { get; set; } = "WindGird-Features";
+
+    /// <summary>单个样本允许上传的最大体积（MB）。</summary>
+    public int SampleMaxSizeMb { get; set; } = 24;
+
+    /// <summary>GitHub OAuth App Client ID（Device Flow 只需要 Client ID）。</summary>
+    public string GitHubOAuthClientId { get; set; } = "";
+
+    /// <summary>Gitee OAuth 应用配置（Authorization Code 需要 Client ID / Secret / 回调地址）。</summary>
+    public string GiteeOAuthClientId { get; set; } = "";
+
+    public string GiteeOAuthClientSecret { get; set; } = "";
+
+    public string GiteeOAuthRedirectUri { get; set; } = "http://127.0.0.1:18320/oauth/gitee/callback";
+}
+
+public static class AppSettings
+{
+    private static readonly string Dir = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindGird");
+
+    private static readonly string FilePath = Path.Combine(Dir, "settings.json");
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
+
+    public static AppSettingsData Current { get; private set; } = new();
+
+    /// <summary>保存后触发，供界面刷新提示。</summary>
+    public static event Action? Saved;
+
+    static AppSettings() => Load();
+
+    public static void Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var json = File.ReadAllText(FilePath);
+                Current = JsonSerializer.Deserialize<AppSettingsData>(json, JsonOptions) ?? new AppSettingsData();
+            }
+        }
+        catch
+        {
+            // 配置损坏不该阻止启动，直接回落默认值
+            Current = new AppSettingsData();
+        }
+
+        // 换模型（V3.1 → V3.2）时把旧阈值迁到新模型的默认工作点：
+        // 旧默认 0.994091 套在 V3.2 上会让检出率从 96% 掉到 85%，白白浪费模型提升。
+        if (!string.Equals(Current.ModelTag, CurrentModelTag, StringComparison.Ordinal))
+        {
+            Current.MaliciousThreshold = new AppSettingsData().MaliciousThreshold;
+            Current.ModelTag = CurrentModelTag;
+            try
+            {
+                SaveQuietly();
+            }
+            catch
+            {
+                // 写盘失败不影响本次运行
+            }
+        }
+        else if (string.IsNullOrEmpty(Current.ModelTag))
+        {
+            Current.ModelTag = CurrentModelTag;
+        }
+
+        Normalize();
+    }
+
+    /// <summary>当前随程序分发的模型代号；换模型时同步改这里。</summary>
+    public const string CurrentModelTag = "v3.2";
+
+    private static void SaveQuietly()
+    {
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOptions));
+    }
+
+    public static void Save()
+    {
+        Normalize();
+        Directory.CreateDirectory(Dir);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOptions));
+        Saved?.Invoke();
+    }
+
+    public static void Reset()
+    {
+        Current = new AppSettingsData();
+        Save();
+    }
+
+    private static void Normalize()
+    {
+        var c = Current;
+
+        c.TimeoutSeconds = Math.Clamp(c.TimeoutSeconds, 5, 600);
+        c.MaliciousThreshold = Math.Clamp(c.MaliciousThreshold, 0.5, 0.99999);
+        c.HistoryLimit = Math.Clamp(c.HistoryLimit, 20, 5000);
+
+        if (c.Theme is not ("System" or "Light" or "Dark"))
+        {
+            c.Theme = "System";
+        }
+
+        if (string.IsNullOrEmpty(c.ModelTag))
+        {
+            c.ModelTag = CurrentModelTag;
+        }
+
+        if (c.ModelId is not ("v3.2" or "v3.1"))
+        {
+            c.ModelId = "v3.2";
+        }
+
+        c.InferenceStrength = Math.Clamp(c.InferenceStrength, 0, 2);
+        c.SandboxTimeoutSeconds = Math.Clamp(c.SandboxTimeoutSeconds, 2, 20);
+
+        if (c.PreferredUploadProvider is not ("github" or "gitee"))
+        {
+            c.PreferredUploadProvider = "github";
+        }
+
+        c.SampleRepoOwner = (c.SampleRepoOwner ?? "").Trim();
+        c.SampleRepoName = (c.SampleRepoName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(c.SampleRepoOwner)) c.SampleRepoOwner = "AevirtCN";
+        if (string.IsNullOrWhiteSpace(c.SampleRepoName)) c.SampleRepoName = "WindGird-Features";
+        c.SampleMaxSizeMb = Math.Clamp(c.SampleMaxSizeMb, 1, 200);
+        c.GitHubOAuthClientId = (c.GitHubOAuthClientId ?? "").Trim();
+        c.GiteeOAuthClientId = (c.GiteeOAuthClientId ?? "").Trim();
+        c.GiteeOAuthClientSecret = (c.GiteeOAuthClientSecret ?? "").Trim();
+        c.GiteeOAuthRedirectUri = string.IsNullOrWhiteSpace(c.GiteeOAuthRedirectUri)
+            ? "http://127.0.0.1:18320/oauth/gitee/callback"
+            : c.GiteeOAuthRedirectUri.Trim();
+    }
+
+    public static string DataDirectory => Dir;
+}

@@ -1,0 +1,511 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Xaml;
+using WindGird.UI.Models;
+using WindGird.UI.Services;
+using WindGird.UI.Services.Engine;
+using WindGird.UI.Services.Pe;
+using WindGird.UI.Services.Realtime;
+using WindGird.UI.Services.Security;
+
+namespace WindGird.UI.ViewModels;
+
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    [ObservableProperty]
+    private double timeoutSeconds = 60;
+
+    [ObservableProperty]
+    private double threshold = 0.90;
+
+    [ObservableProperty]
+    private double historyLimit = 200;
+
+    [ObservableProperty]
+    private int themeIndex;
+
+    [ObservableProperty]
+    private string statusMessage = string.Empty;
+
+    [ObservableProperty]
+    private bool hasStatus;
+
+    [ObservableProperty]
+    private bool statusIsError;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanTest))]
+    [NotifyPropertyChangedFor(nameof(TestingVisibility))]
+    private bool isTesting;
+
+    [ObservableProperty]
+    private string modelPathText = "未加载";
+
+    [ObservableProperty]
+    private string modelStateText = "未加载";
+
+    [ObservableProperty]
+    private bool skipTrustedScan;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RealtimeStatusText))]
+    private bool realtimeEnabled;
+
+    [ObservableProperty]
+    private string realtimeDetailText = "—";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SignerTrustDetailText))]
+    private bool trustSignedPublisher;
+
+    /// <summary>
+    /// 危险操作验证时切到独立内核桌面（实验项，默认关）。
+    /// 默认走同桌面全屏遮罩：能看见、能输入、任何环境都能用。
+    /// 这个开关不即时生效：点「保存设置」才落盘，避免误触把验证方式换掉。
+    /// </summary>
+    [ObservableProperty]
+    private bool useIndependentDesktop;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ModelDescription))]
+    [NotifyPropertyChangedFor(nameof(ModelAdvice))]
+    private int modelIndex;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StrengthDescription))]
+    [NotifyPropertyChangedFor(nameof(StrengthAdvice))]
+    private int strengthIndex = 1;
+
+    [ObservableProperty]
+    private bool liveLogEnabled = true;
+
+    [ObservableProperty]
+    private bool archiveScanEnabled = true;
+
+    [ObservableProperty]
+    private bool overlayScanEnabled = true;
+
+    [ObservableProperty]
+    private bool entropyCheckEnabled = true;
+
+    [ObservableProperty]
+    private bool sandboxCheckEnabled = true;
+
+    // ================= 样本共享与账户 =================
+
+    [ObservableProperty]
+    private bool sampleUploadConsent;
+
+    [ObservableProperty]
+    private bool autoUploadSamples;
+
+    [ObservableProperty]
+    private int uploadProviderIndex;
+
+    [ObservableProperty]
+    private string sampleRepoOwner = "AevirtCN";
+
+    [ObservableProperty]
+    private string sampleRepoName = "WindGird-Features";
+
+    [ObservableProperty]
+    private double sampleMaxSizeMb = 24;
+
+    private bool _loading;
+
+    public IReadOnlyList<string> ModelNames { get; } = ModelCatalog.Models.Select(m => m.Name).ToList();
+
+    public IReadOnlyList<string> StrengthNames { get; } = new[]
+    {
+        ModelCatalog.GetStrength(InferenceStrength.Fast).Name,
+        ModelCatalog.GetStrength(InferenceStrength.Balanced).Name,
+        ModelCatalog.GetStrength(InferenceStrength.Deep).Name
+    };
+
+    public string ModelDescription => ModelCatalog.Models[Math.Clamp(ModelIndex, 0, ModelCatalog.Models.Count - 1)].Description;
+    public string ModelAdvice => ModelCatalog.Models[Math.Clamp(ModelIndex, 0, ModelCatalog.Models.Count - 1)].Advice;
+
+    public string StrengthDescription
+    {
+        get
+        {
+            var opt = ModelCatalog.GetStrength((InferenceStrength)Math.Clamp(StrengthIndex, 0, 2));
+            return $"{opt.Tagline}：{opt.Description}";
+        }
+    }
+
+    public string StrengthAdvice => ModelCatalog.GetStrength((InferenceStrength)Math.Clamp(StrengthIndex, 0, 2)).Advice;
+
+    partial void OnModelIndexChanged(int value)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        // 切换模型时同步给出该模型推荐阈值，避免旧阈值套新模型
+        Threshold = ModelCatalog.Models[Math.Clamp(value, 0, ModelCatalog.Models.Count - 1)].DefaultThreshold;
+    }
+
+    /// <summary>
+    /// 验证窗口当前用的是哪种模式。这里读的是**已保存**的设置，
+    /// 而不是页面上开关的临时状态——否则文案会和实际行为对不上。
+    /// </summary>
+    public string GateModeText => AppSettings.Current.UseIndependentDesktop
+        ? "当前生效：独立内核桌面（实验）。隔离更强，但远程桌面 / 截屏软件看不到另一个桌面，可能出现“屏幕卡住”的观感；连续 45 秒收不到键盘鼠标会自动降级为遮罩模式。"
+        : "当前生效：同桌面全屏遮罩（推荐）。在本桌面之上盖一层全屏验证窗口，键鼠只进验证窗口，远程和截屏都能正常看到画面。";
+
+    /// <summary>资源管理器右键菜单是否已挂上（每次重读注册表，不缓存）。</summary>
+    public bool ShellMenuRegistered => ShellIntegration.IsRegistered;
+
+    public string ShellMenuButtonText => ShellMenuRegistered ? "从右键菜单移除" : "加入右键菜单";
+
+    /// <summary>挂上 / 移除资源管理器右键菜单，立刻生效，不需要管理员。</summary>
+    public void ToggleShellMenu()
+    {
+        try
+        {
+            if (ShellMenuRegistered)
+            {
+                ShellIntegration.Unregister();
+                ShowStatus("已从资源管理器右键菜单移除。", false);
+            }
+            else
+            {
+                ShellIntegration.Register();
+                ShowStatus("已加入右键菜单：任意文件或文件夹上右键会出现“用 WindGird 扫描”。", false);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"右键菜单操作失败：{ex.Message}", true);
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(ShellMenuRegistered));
+            OnPropertyChanged(nameof(ShellMenuButtonText));
+        }
+    }
+
+    [ObservableProperty]
+    private string signerTrustDetailText = "—";
+
+    [ObservableProperty]
+    private string vaultSummaryText = "—";
+
+    [ObservableProperty]
+    private string auditTailText = "（暂无审计记录）";
+
+    [ObservableProperty]
+    private string serviceHintText = "守护服务：未安装（可选，需管理员执行 tools\\install-service.ps1）";
+
+    public bool CanTest => !IsTesting;
+
+    /// <summary>实时防护状态一句话描述（绑到设置页）。</summary>
+    public string RealtimeStatusText
+    {
+        get
+        {
+            var guard = RealtimeGuard.Instance;
+            if (!RealtimeEnabled)
+            {
+                return "已关闭";
+            }
+
+            return guard.IsRunning
+                ? $"运行中 · 监听 {guard.Roots.Count} 个目录"
+                : "已开启，但未能挂上任何目录";
+        }
+    }
+
+    public Visibility TestingVisibility => IsTesting ? Visibility.Visible : Visibility.Collapsed;
+
+    public string FeatureDimText => $"{FeatureVectorizer.FeatureDim} 维";
+
+    public string DataDirectoryText => AppSettings.DataDirectory;
+
+    public SettingsViewModel()
+    {
+        Load();
+        RefreshModelInfo();
+    }
+
+    public void Load()
+    {
+        _loading = true;
+        try
+        {
+            var c = AppSettings.Current;
+            TimeoutSeconds = c.TimeoutSeconds;
+            Threshold = c.MaliciousThreshold;
+            HistoryLimit = c.HistoryLimit;
+            SkipTrustedScan = c.SkipTrustedScan;
+            RealtimeEnabled = c.RealtimeProtection;
+            TrustSignedPublisher = c.TrustSignedPublisher;
+            UseIndependentDesktop = c.UseIndependentDesktop;
+            ModelIndex = ModelCatalog.IndexOf(c.ModelId);
+            StrengthIndex = Math.Clamp(c.InferenceStrength, 0, 2);
+            LiveLogEnabled = c.LiveLogEnabled;
+            ArchiveScanEnabled = c.ArchiveScanEnabled;
+            OverlayScanEnabled = c.OverlayScanEnabled;
+            EntropyCheckEnabled = c.EntropyCheckEnabled;
+            SandboxCheckEnabled = c.SandboxCheckEnabled;
+            SampleUploadConsent = c.SampleUploadConsent;
+            AutoUploadSamples = c.AutoUploadSamples;
+            UploadProviderIndex = string.Equals(c.PreferredUploadProvider, "gitee", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+            SampleRepoOwner = c.SampleRepoOwner;
+            SampleRepoName = c.SampleRepoName;
+            SampleMaxSizeMb = c.SampleMaxSizeMb;
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        RefreshRealtimeDetail();
+        RefreshSignerTrustDetail();
+        ThemeIndex = AppSettings.Current.Theme switch
+        {
+            "Light" => 1,
+            "Dark" => 2,
+            _ => 0
+        };
+        RefreshModelInfo();
+    }
+
+    /// <summary>实时防护的运行细节（目录数、已扫、已隔离、最近一条事件）。</summary>
+    public void RefreshRealtimeDetail()
+    {
+        var guard = RealtimeGuard.Instance;
+        RealtimeDetailText = guard.IsRunning
+            ? $"目录 {guard.Roots.Count} 个 · 已判定 {guard.ScannedCount} 个 · 已隔离 {guard.QuarantinedCount} 个\n最近：{guard.LastEventText}"
+            : $"未运行\n最近：{guard.LastEventText}";
+
+        OnPropertyChanged(nameof(RealtimeStatusText));
+    }
+
+    /// <summary>发布者签名信任的明细：证书主体、指纹、有效期、累计判定数。</summary>
+    public void RefreshSignerTrustDetail()
+    {
+        var pin = AppSettings.Current.TrustedPublisherThumbprint;
+        var lines = new List<string>
+        {
+            $"{AuthenticodeTrust.DescribeTrust(pin)}",
+            $"状态：{(TrustSignedPublisher ? "已开启（本程序与微软签名文件跳过模型判定）" : "已关闭（所有文件都走模型）")}",
+            $"累计：放行 {AuthenticodeTrust.TrustedHits} 次（本程序） · 微软签名 {AuthenticodeTrust.MicrosoftHits} 次 · 他人签名 {AuthenticodeTrust.ForeignSigners} 次 · 无签名/已损坏 {AuthenticodeTrust.UnsignedOrBroken} 次",
+            "校验方式：WinVerifyTrust 验内嵌签名 / 目录签名（.cat）；仅放行钉死指纹的本程序签名，以及证书链可信且 O=Microsoft Corporation 的微软签名。"
+        };
+
+        var self = Path.Combine(AppContext.BaseDirectory, "WindGird.dll");
+        var described = AuthenticodeTrust.Describe(self, pin);
+        if (described.Signed)
+        {
+            lines.Add($"本程序自身：{(described.Pinned ? "签名有效且指纹匹配" : "签名有效但指纹不匹配")}");
+        }
+
+        SignerTrustDetailText = string.Join("\n", lines);
+    }
+
+    /// <summary>把开关与指纹落到设置里，立即生效（无需重启）。</summary>
+    public void ApplySignerTrust()
+    {
+        AppSettings.Current.TrustSignedPublisher = TrustSignedPublisher;
+        AppSettings.Save();
+        RefreshSignerTrustDetail();
+    }
+
+    /// <summary>把开关落到引擎上：开则挂目录，关则全部摘掉。</summary>
+    public void ApplyRealtime()
+    {
+        AppSettings.Current.RealtimeProtection = RealtimeEnabled;
+        AppSettings.Save();
+
+        var guard = RealtimeGuard.Instance;
+        if (RealtimeEnabled && !guard.IsRunning)
+        {
+            guard.Start();
+        }
+        else if (!RealtimeEnabled && guard.IsRunning)
+        {
+            guard.Stop();
+        }
+
+        RefreshRealtimeDetail();
+    }
+
+    public void RefreshModelInfo()
+    {
+        var chosen = ModelCatalog.Models[Math.Clamp(ModelIndex, 0, ModelCatalog.Models.Count - 1)];
+        var path = LocalScanner.ResolveModelPath(chosen.FileName);
+        ModelPathText = path ?? "未找到（请检查程序目录 Assets）";
+
+        if (LocalScanner.Instance.IsLoaded &&
+            string.Equals(LocalScanner.Instance.ActiveModelFileName, chosen.FileName, StringComparison.OrdinalIgnoreCase))
+        {
+            ModelStateText = $"已加载（{LocalScanner.Instance.ActiveThreads} 线程）";
+        }
+        else
+        {
+            ModelStateText = path is null ? "缺失" : "待加载（首次扫描时载入）";
+        }
+    }
+
+    public bool Save()
+    {
+        var c = AppSettings.Current;
+        var oldModelId = c.ModelId;
+        var chosenModel = ModelCatalog.Models[Math.Clamp(ModelIndex, 0, ModelCatalog.Models.Count - 1)];
+        var modelChanged = !string.Equals(oldModelId, chosenModel.Id, StringComparison.OrdinalIgnoreCase);
+
+        c.TimeoutSeconds = (int)Math.Round(TimeoutSeconds);
+        c.MaliciousThreshold = modelChanged
+            ? chosenModel.DefaultThreshold
+            : Math.Round(Threshold, 6);
+        c.HistoryLimit = (int)Math.Round(HistoryLimit);
+        c.SkipTrustedScan = SkipTrustedScan;
+        c.RealtimeProtection = RealtimeEnabled;
+        c.TrustSignedPublisher = TrustSignedPublisher;
+        c.UseIndependentDesktop = UseIndependentDesktop;
+        c.ModelId = chosenModel.Id;
+        c.InferenceStrength = Math.Clamp(StrengthIndex, 0, 2);
+        c.LiveLogEnabled = LiveLogEnabled;
+        c.ArchiveScanEnabled = ArchiveScanEnabled;
+        c.OverlayScanEnabled = OverlayScanEnabled;
+        c.EntropyCheckEnabled = EntropyCheckEnabled;
+        c.SandboxCheckEnabled = SandboxCheckEnabled;
+        c.SampleUploadConsent = SampleUploadConsent;
+        c.AutoUploadSamples = AutoUploadSamples && SampleUploadConsent;
+        c.PreferredUploadProvider = UploadProviderIndex == 1 ? "gitee" : "github";
+        c.SampleRepoOwner = SampleRepoOwner.Trim();
+        c.SampleRepoName = SampleRepoName.Trim();
+        c.SampleMaxSizeMb = (int)Math.Round(double.IsNaN(SampleMaxSizeMb) ? 24 : SampleMaxSizeMb);
+        c.Theme = ThemeIndex switch
+        {
+            1 => "Light",
+            2 => "Dark",
+            _ => "System"
+        };
+
+        AppSettings.Save();
+        TimeoutSeconds = c.TimeoutSeconds;
+        Threshold = c.MaliciousThreshold;
+        HistoryLimit = c.HistoryLimit;
+        SampleRepoOwner = c.SampleRepoOwner;
+        SampleRepoName = c.SampleRepoName;
+        SampleMaxSizeMb = c.SampleMaxSizeMb;
+        AutoUploadSamples = c.AutoUploadSamples;
+
+        ApplyRealtime();
+        ApplySignerTrust();
+        RefreshModelInfo();
+        OnPropertyChanged(nameof(GateModeText));
+
+        ShowStatus("设置已保存。模型、推理强度、日志、阈值、实时防护、样本共享与验证窗口模式立即生效；主题与结论配色需要重启应用。", false);
+        return true;
+    }
+
+    public void ResetDefaults()
+    {
+        AppSettings.Reset();
+        Load();
+        ShowStatus("已恢复默认设置（阈值 0.90）。", false);
+    }
+
+    /// <summary>自检：用系统自带的 notepad.exe 跑一遍完整链路，验证模型与特征提取是否正常。</summary>
+    public async Task RunSelfTestAsync()
+    {
+        IsTesting = true;
+        ShowStatus("正在用 notepad.exe 跑一遍完整推理链路…", false);
+
+        try
+        {
+            var sample = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+
+            if (!File.Exists(sample))
+            {
+                ShowStatus("找不到 C:\\Windows\\System32\\notepad.exe，无法自检。", true);
+                return;
+            }
+
+            var chosen = ModelCatalog.Models[Math.Clamp(ModelIndex, 0, ModelCatalog.Models.Count - 1)];
+            var expectedThreshold = chosen.DefaultThreshold;
+            var outcome = await Task.Run(() =>
+            {
+                LocalScanner.Instance.Configure(chosen.FileName, Math.Max(1, Environment.ProcessorCount / 2));
+                return LocalScanner.Instance.ScanBytes(File.ReadAllBytes(sample), expectedThreshold);
+            });
+
+            var verdict = outcome.IsMalicious ? "恶意" : "安全";
+            var ok = !outcome.IsMalicious;
+
+            ShowStatus(
+                $"自检完成：notepad.exe → {verdict}（score {outcome.Score:0.000000}，{outcome.FeatureDim} 维，SHA-256 {outcome.Sha256[..16]}…）。"
+                + (ok ? "" : "系统文件被判为恶意，说明特征或模型不匹配，请检查部署。"),
+                !ok);
+
+            RefreshModelInfo();
+        }
+        catch (Exception ex)
+        {
+            ShowStatus($"自检失败：{ex.Message}", true);
+        }
+        finally
+        {
+            IsTesting = false;
+        }
+    }
+
+    /// <summary>刷新隔离区 / 信任区 / 审计日志的概览信息。</summary>
+    public void RefreshSecurityInfo()
+    {
+        try
+        {
+            var quarantineCount = QuarantineStore.Entries.Count;
+            var quarantineBytes = QuarantineStore.TotalBytes;
+            var trustCount = TrustStore.Entries.Count;
+
+            VaultSummaryText = quarantineCount == 0
+                ? $"隔离区：空　·　信任区：{trustCount} 条"
+                : $"隔离区：{quarantineCount} 个 / {HistoryEntry.FormatSize(quarantineBytes)}　·　信任区：{trustCount} 条";
+
+            var tail = AuditLog.Tail(12);
+            AuditTailText = tail.Count == 0
+                ? "（暂无审计记录）"
+                : string.Join(Environment.NewLine, tail);
+
+            ServiceHintText = DetectServiceHint();
+        }
+        catch (Exception ex)
+        {
+            VaultSummaryText = "读取失败：" + ex.Message;
+        }
+    }
+
+    private static string DetectServiceHint()
+    {
+        try
+        {
+            var exe = Path.Combine(AppContext.BaseDirectory, "..", "Service", "WindGird.Service.exe");
+            var installed = File.Exists(Path.GetFullPath(exe));
+            return installed
+                ? "守护服务：已随包提供（以管理员执行 install 子命令即可注册为 LocalSystem 常驻）"
+                : "守护服务：未随包提供（可选，见 README 的“守护服务”章节）";
+        }
+        catch
+        {
+            return "守护服务：状态未知";
+        }
+    }
+
+    public void ShowStatusForError(string message) => ShowStatus(message, true);
+
+    public void ShowStatusInfo(string message) => ShowStatus(message, false);
+
+    private void ShowStatus(string message, bool isError)
+    {
+        StatusMessage = message;
+        StatusIsError = isError;
+        HasStatus = true;
+    }
+}
+

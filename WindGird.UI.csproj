@@ -1,0 +1,97 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>WindGird.UI</RootNamespace>
+    <AssemblyName>WindGird</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 程序图标（EXE 资源 + 任务栏/标题栏） -->
+    <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
+
+    <!-- WinUI 3 必需 -->
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+
+    <!-- 未打包（Unpackaged）应用：直接 dotnet run 即可，无需 MSIX 证书 -->
+    <WindowsPackageType>None</WindowsPackageType>
+
+    <!-- 自带 Windows App SDK 运行时，避免目标机缺少 Runtime 报“找不到 WindowsAppRuntime” -->
+    <!-- 注意：SelfContained 的 WinAppSDK 必须指定 RuntimeIdentifier，所以下面硬编码 x64。
+         ARM64 机器请改成 win-arm64（Platforms 里的 x64 也一并改动）。 -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>false</SelfContained>
+
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 应用图标资源（未打包应用用 ms-appx:///Assets/... 直接读输出目录） -->
+    <Content Include="Assets\WindGird.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\WindGird-256.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\WindGird-64.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\WindGird-32.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- VC++ 运行库 app-local 分发：目标机没装 VC++ Redist 时 onnxruntime 也能加载 -->
+    <Content Include="native\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+
+    <!-- 模型随程序分发：构建时复制到输出目录的 Assets 下 -->
+    <Content Include="training\checkpoints\availtr_v3.2_ultra.onnx" Link="Assets\availtr_v3.2_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="training\checkpoints\availtr_v3.1_ultra.onnx" Link="Assets\availtr_v3.1_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 内嵌 7-Zip 内核：主程序解包扫描、安装器解压载荷共用同一份二进制 -->
+    <Content Include="Installer\Assets\7z.exe" Link="Assets\7z.exe" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Installer\Assets\7z.dll" Link="Assets\7z.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 卸载脚本：安装到 Assets\uninstall.ps1，供开始菜单 / 系统“应用和功能”/ 设置页调用 -->
+    <Content Include="Installer\Assets\uninstall.ps1" Link="Assets\uninstall.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 命令行工具是独立工程，不参与 UI 工程编译 -->
+    <Compile Remove="tools\**" />
+    <None Remove="tools\**" />
+    <Page Remove="tools\**" />
+    <Compile Remove="Cli\**" />
+    <None Remove="Cli\**" />
+    <Page Remove="Cli\**" />
+
+    <!-- 守护服务是独立工程（LocalSystem 进程），同样不参与 UI 编译 -->
+    <Compile Remove="Service\**" />
+    <None Remove="Service\**" />
+    <Page Remove="Service\**" />
+
+    <!-- 安装器也是独立工程；不排掉的话它的 obj 生成文件会被卷进 UI 工程，出现重复成员 -->
+    <Compile Remove="Installer\**" />
+    <None Remove="Installer\**" />
+    <Page Remove="Installer\**" />
+    <ApplicationDefinition Remove="Installer\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.240829007" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+  <!-- 构建结束后自动给产物签名（证书：WindGird / Arisx Studio），
+       程序内用钉死证书指纹的方式识别自家产物，因此不依赖路径白名单。 -->
+  <Target Name="SignWindGirdOutputs" AfterTargets="Build" Condition="Exists('$(MSBuildProjectDirectory)\signing\WindGird.pfx')">
+    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\sign-output.ps1&quot; -Path &quot;$(TargetDir).&quot;"
+          ContinueOnError="true" StandardOutputImportance="low" />
+    <!-- obj 里的中间产物同样签名：实时防护不再按 obj/bin 路径放行，
+         这些没签名的中间程序集会被模型误判成 0.9995 并隔离（自伤）。 -->
+    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\tools\sign-output.ps1&quot; -Path &quot;$(MSBuildProjectDirectory)\obj\$(Configuration)\$(TargetFramework)\win-x64.&quot; -Recurse"
+          ContinueOnError="true" StandardOutputImportance="low" />
+  </Target>
+</Project>
+
+

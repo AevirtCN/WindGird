@@ -1,0 +1,1277 @@
+using System.Diagnostics;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace WindGird.UI.Services.Engine;
+
+/// <summary>沙箱复核结果。</summary>
+public sealed class SandboxResult
+{
+    /// <summary>malicious / suspicious / clean</summary>
+    public string Verdict { get; set; } = "clean";
+
+    /// <summary>行为评分（0 ~ 100）。</summary>
+    public int Score { get; set; }
+
+    /// <summary>dynamic（真实运行观察）/ static（静态字符串复核）。</summary>
+    public string Method { get; set; } = "static";
+
+    public bool Executed { get; set; }
+    public string Summary { get; set; } = string.Empty;
+    public List<string> Reasons { get; set; } = [];
+    public long ElapsedMs { get; set; }
+
+    public bool IsMalicious => Verdict == "malicious";
+    public bool IsSuspicious => Verdict == "suspicious";
+}
+
+/// <summary>
+/// 轻量行为沙箱：给模型没认出来、但被熵值 / 高危 API 字符串 / 叠加数据引擎标成可疑的样本做二次复核。
+///
+/// 真实运行（仅 PE 可执行文件）：
+///   · 样本复制到独立沙箱目录，目录设为低完整性（Low IL），用低完整性主令牌启动，写不了用户目录和注册表自启动；
+///   · 进程加入 Job Object：随沙箱关闭强制终止、最多 12 个进程、512MB 内存、禁止切桌面 / 改显示设置 / 读写剪贴板；
+///   · 观察窗口内轮询：子进程树、对外 TCP 连接、启动项目录、Run/RunOnce 注册表键、沙箱目录内释放的文件、自删除；
+///   · 窗口结束强制终止整个进程树并清理目录，按行为评分给出 恶意 / 可疑 / 干净。
+/// 非 PE（图片 / PDF / Office 宏 / 未知文件）只做静态复核：高危 API 字符串、宏自动执行特征、熵值。
+/// </summary>
+public static class SandboxService
+{
+    public static bool IsSupported => OperatingSystem.IsWindows();
+
+    // ================= 对外入口 =================
+
+    /// <summary>对磁盘上的文件做沙箱复核：PE 可执行文件真实运行，其余类型静态复核。</summary>
+    public static SandboxResult RunOnDiskFile(string path, string fileName, int timeoutMs, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists)
+            {
+                return Fail("原文件已不存在，无法送入沙箱", sw);
+            }
+
+            // 只取前 64MB；更大的样本直接静态复核
+            byte[] data;
+            if (fi.Length > 64L * 1024 * 1024)
+            {
+                return AnalyzeStatic(path, fileName);
+            }
+
+            data = File.ReadAllBytes(path);
+            var result = RunBytes(data, fileName, timeoutMs, ct, preferDiskSource: path);
+            result.ElapsedMs = sw.ElapsedMilliseconds;
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Fail("读取样本失败：" + ex.Message, sw);
+        }
+    }
+
+    /// <summary>对内存里的样本字节做沙箱复核。preferDiskSource 用于告诉沙箱优先从哪里复制（避免重复写盘）。</summary>
+    public static SandboxResult RunBytes(byte[] data, string fileName, int timeoutMs, CancellationToken ct, string? preferDiskSource = null)
+    {
+        var sw = Stopwatch.StartNew();
+        if (data.Length == 0)
+        {
+            return Fail("样本为空", sw);
+        }
+
+        if (!IsRunnablePe(data, out var notRunnableReason))
+        {
+            var st = AnalyzeStatic(data, fileName);
+            if (!string.IsNullOrEmpty(notRunnableReason))
+            {
+                st.Reasons.Insert(0, notRunnableReason);
+            }
+
+            st.Method = "static";
+            st.ElapsedMs = sw.ElapsedMilliseconds;
+            return st;
+        }
+
+        if (!IsSupported)
+        {
+            var st = AnalyzeStatic(data, fileName);
+            st.Method = "static";
+            st.ElapsedMs = sw.ElapsedMilliseconds;
+            return st;
+        }
+
+        try
+        {
+            var dynamic = RunDynamic(data, fileName, timeoutMs, ct, preferDiskSource, sw);
+            return dynamic;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // 沙箱启动失败时退回静态复核，至少给出高危字符串结论
+            var st = AnalyzeStatic(data, fileName);
+            st.Method = "static";
+            st.Reasons.Insert(0, "沙箱启动失败，改做静态复核：" + ex.Message);
+            st.Summary = (st.Reasons.Count > 0 ? string.Join("；", st.Reasons) : "静态复核未发现异常行为");
+            st.ElapsedMs = sw.ElapsedMilliseconds;
+            return st;
+        }
+    }
+
+    /// <summary>只做静态复核（非 PE / 沙箱不可用时的兜底）。</summary>
+    public static SandboxResult AnalyzeStatic(byte[] data, string fileName)
+    {
+        var reasons = new List<string>();
+        var score = 0;
+
+        var api = ApiStringAnalyzer.Analyze(data);
+        if (api.Score > 0)
+        {
+            score += api.Score;
+            if (api.Combos.Count > 0)
+            {
+                reasons.Add("高危 API 组合：" + string.Join(" / ", api.Combos));
+            }
+
+            if (api.Matched.Count > 0)
+            {
+                reasons.Add("高危 API / 特征字符串：" + string.Join("、", api.Matched.Take(8)) +
+                            (api.Matched.Count > 8 ? $" 等 {api.Matched.Count} 项" : string.Empty));
+            }
+        }
+
+        if (data.Length >= 1024 && data.Length <= 64 * 1024 * 1024)
+        {
+            var entropy = EntropyAnalyzer.Analyze(data);
+            if (entropy.LooksPacked)
+            {
+                score += 3;
+                reasons.Add($"高熵载荷（整体熵 {entropy.Overall:0.00}，疑似加密/加壳）");
+            }
+        }
+
+        var verdict = score >= 30 ? "malicious" : score >= 8 ? "suspicious" : "clean";
+        var summary = reasons.Count > 0
+            ? "静态复核：" + string.Join("；", reasons)
+            : "静态复核未发现高危 API 或自动执行特征";
+
+        return new SandboxResult
+        {
+            Verdict = verdict,
+            Score = Math.Min(100, score),
+            Method = "static",
+            Executed = false,
+            Reasons = reasons,
+            Summary = summary
+        };
+    }
+
+    private static SandboxResult AnalyzeStatic(string path, string fileName)
+    {
+        var data = File.ReadAllBytes(path);
+        var r = AnalyzeStatic(data, fileName);
+        return r;
+    }
+
+    private static SandboxResult Fail(string why, Stopwatch sw) => new()
+    {
+        Verdict = "clean",
+        Score = 0,
+        Method = "static",
+        Executed = false,
+        Summary = "沙箱未执行：" + why,
+        Reasons = [why],
+        ElapsedMs = sw.ElapsedMilliseconds
+    };
+
+    // ================= PE 可执行性判断 =================
+
+    private static bool IsRunnablePe(byte[] data, out string notRunnableReason)
+    {
+        notRunnableReason = string.Empty;
+        if (!IsPeImage(data, out var machine, out var characteristics, out var subsystem))
+        {
+            notRunnableReason = "非 PE 文件，仅做静态复核";
+            return false;
+        }
+
+        if ((characteristics & 0x2000) != 0)
+        {
+            notRunnableReason = "DLL 动态库无法直接运行，仅做静态复核";
+            return false;
+        }
+
+        if (subsystem == 1)
+        {
+            notRunnableReason = "原生/驱动子系统文件不直接运行，仅做静态复核";
+            return false;
+        }
+
+        if (machine != 0x014C && machine != 0x8664)
+        {
+            notRunnableReason = "非 x86/x64 架构，仅做静态复核";
+            return false;
+        }
+
+        return true;
+    }
+
+    internal static bool IsPeImage(byte[] data, out ushort machine, out ushort characteristics, out ushort subsystem)
+    {
+        machine = 0;
+        characteristics = 0;
+        subsystem = 0;
+        if (data.Length < 0x100)
+        {
+            return false;
+        }
+
+        if (data[0] != (byte)'M' || data[1] != (byte)'Z')
+        {
+            return false;
+        }
+
+        var peOff = BitConverter.ToInt32(data, 0x3C);
+        if (peOff < 0x40 || peOff + 0x60 > data.Length)
+        {
+            return false;
+        }
+
+        if (data[peOff] != (byte)'P' || data[peOff + 1] != (byte)'E' || data[peOff + 2] != 0 || data[peOff + 3] != 0)
+        {
+            return false;
+        }
+
+        machine = BitConverter.ToUInt16(data, peOff + 4);
+        characteristics = BitConverter.ToUInt16(data, peOff + 22);
+        var optMagic = BitConverter.ToUInt16(data, peOff + 24);
+        if (optMagic != 0x10B && optMagic != 0x20B)
+        {
+            return false;
+        }
+
+        subsystem = BitConverter.ToUInt16(data, peOff + 24 + 68);
+        return true;
+    }
+
+    // ================= 动态沙箱 =================
+
+    private static SandboxResult RunDynamic(byte[] data, string fileName, int timeoutMs, CancellationToken ct,
+        string? preferDiskSource, Stopwatch sw)
+    {
+        timeoutMs = Math.Clamp(timeoutMs, 1500, 20000);
+
+        var sandboxRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindGird", "Sandbox");
+        var runDir = Path.Combine(sandboxRoot, "run-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(runDir);
+
+        var sampleName = SafeSampleName(fileName);
+        var samplePath = Path.Combine(runDir, sampleName);
+
+        IntPtr job = IntPtr.Zero;
+        IntPtr hProcess = IntPtr.Zero;
+        IntPtr hThread = IntPtr.Zero;
+        var reasons = new List<string>();
+        var score = 0;
+        var executed = false;
+
+        try
+        {
+            // 1) 低完整性目录 + 样本落地
+            TryMarkLowIntegrity(runDir);
+            if (!string.IsNullOrEmpty(preferDiskSource) && File.Exists(preferDiskSource))
+            {
+                File.Copy(preferDiskSource, samplePath, overwrite: true);
+            }
+            else
+            {
+                File.WriteAllBytes(samplePath, data);
+            }
+
+            // 2) 基线快照：启动项目录 + Run/RunOnce 注册表
+            var startupBefore = SnapshotStartup();
+            var runKeysBefore = SnapshotRunKeys();
+
+            // 3) Job Object：关闭即杀、进程数 / 内存上限、UI 限制
+            job = CreateSandboxJob();
+            if (job == IntPtr.Zero)
+            {
+                throw new InvalidOperationException("CreateJobObject 失败：" + Marshal.GetLastWin32Error());
+            }
+
+            // 4) 挂起方式启动（优先低完整性令牌）
+            if (!TryStartSuspended(samplePath, runDir, out hProcess, out hThread))
+            {
+                throw new InvalidOperationException("启动样本失败：" + Marshal.GetLastWin32Error());
+            }
+
+            AssignProcessToJobObject(job, hProcess);
+            var rootPid = GetProcessId(hProcess);
+            ResumeThread(hThread);
+            executed = true;
+
+            // 5) 观察窗口
+            var tree = new Dictionary<uint, string> { [rootPid] = sampleName };
+            var suspiciousChildren = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var allChildren = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var remoteEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rootExitTick = 0L;
+            var iteration = 0;
+            var deadline = Environment.TickCount64 + timeoutMs;
+
+            while (Environment.TickCount64 < deadline)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                var procs = SnapshotProcesses();
+                var added = false;
+                do
+                {
+                    added = false;
+                    foreach (var (pid, ppid, exe) in procs)
+                    {
+                        if (tree.ContainsKey(pid))
+                        {
+                            continue;
+                        }
+
+                        if (tree.ContainsKey(ppid))
+                        {
+                            tree[pid] = exe;
+                            added = true;
+                            var lower = exe.ToLowerInvariant();
+                            if (pid != rootPid && !string.IsNullOrEmpty(exe))
+                            {
+                                allChildren.Add(exe);
+                                if (IsSuspiciousChild(lower))
+                                {
+                                    suspiciousChildren.Add(exe);
+                                }
+                            }
+                        }
+                    }
+                }
+                while (added);
+
+                // 网络连接：采样频率低一点
+                if (iteration % 3 == 0)
+                {
+                    foreach (var ep in SnapshotRemoteEndpoints(tree.Keys))
+                    {
+                        remoteEndpoints.Add(ep);
+                    }
+                }
+
+                // 根进程已退出且没有存活的子进程 → 提前结束
+                if (WaitForSingleObject(hProcess, 0) == 0)
+                {
+                    if (rootExitTick == 0)
+                    {
+                        rootExitTick = Environment.TickCount64;
+                    }
+                    else if (Environment.TickCount64 - rootExitTick > 500)
+                    {
+                        var anyAlive = procs.Any(p => p.Pid != rootPid && tree.ContainsKey(p.Pid));
+                        if (!anyAlive)
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                iteration++;
+                Thread.Sleep(80);
+            }
+
+            var canceled = ct.IsCancellationRequested;
+
+            // 6) 收尾：杀整棵进程树
+            TerminateJobObject(job, 1);
+            Thread.Sleep(120);
+            if (hProcess != IntPtr.Zero)
+            {
+                WaitForSingleObject(hProcess, 500);
+            }
+
+            if (canceled)
+            {
+                throw new OperationCanceledException(ct);
+            }
+
+            // 7) 行为结算
+            // 7.1 子进程
+            foreach (var child in allChildren)
+            {
+                if (suspiciousChildren.Contains(child))
+                {
+                    score += 15;
+                    reasons.Add($"派生可疑子进程：{child}");
+                }
+                else
+                {
+                    score += 6;
+                    reasons.Add($"派生子进程：{child}");
+                }
+            }
+
+            // 7.2 对外网络连接
+            foreach (var ep in remoteEndpoints.Take(6))
+            {
+                score += 20;
+                reasons.Add($"发起对外连接：{ep}");
+            }
+
+            // 7.3 自启动持久化：启动项目录
+            var startupAfter = SnapshotStartup();
+            foreach (var (dir, after) in startupAfter)
+            {
+                var before = startupBefore.TryGetValue(dir, out var b) ? b : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var label = dir.Contains("ProgramData", StringComparison.OrdinalIgnoreCase) ? "公共启动项" : "用户启动项";
+                foreach (var name in after)
+                {
+                    if (!before.Contains(name))
+                    {
+                        score += 45;
+                        reasons.Add($"写入启动项目录（{label}）：{name}");
+                    }
+                }
+            }
+
+            // 7.4 自启动持久化：Run / RunOnce
+            var runKeysAfter = SnapshotRunKeys();
+            foreach (var (key, value) in runKeysAfter)
+            {
+                if (!runKeysBefore.TryGetValue(key, out var old) || !string.Equals(old, value, StringComparison.Ordinal))
+                {
+                    score += 45;
+                    var show = value.Length > 80 ? value[..80] + "…" : value;
+                    reasons.Add($"写入自启动注册表：{key} = {show}");
+                }
+            }
+
+            // 7.5 沙箱目录里释放的文件 / 自删除
+            var droppedAll = 0;
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(runDir, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(runDir, f);
+                    if (string.Equals(rel, sampleName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    droppedAll++;
+                    var fext = Path.GetExtension(f).ToLowerInvariant();
+                    var isExec = fext is ".exe" or ".dll" or ".scr" or ".com" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".js" or ".hta" or ".lnk";
+                    if (isExec)
+                    {
+                        score += 15;
+                        reasons.Add($"释放可执行文件：{rel}");
+                    }
+                    else if (droppedAll <= 4)
+                    {
+                        score += 3;
+                        reasons.Add($"生成文件：{rel}");
+                    }
+                }
+            }
+            catch
+            {
+                // 枚举失败忽略
+            }
+
+            try
+            {
+                if (!File.Exists(samplePath))
+                {
+                    score += 20;
+                    reasons.Add("样本运行后自删除");
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            score = Math.Min(100, score);
+            var verdict = score >= 45 ? "malicious" : score >= 15 ? "suspicious" : "clean";
+            var seconds = timeoutMs / 1000.0;
+            var summary = reasons.Count > 0
+                ? $"动态行为分析：{string.Join("；", reasons)}"
+                : $"动态行为分析（观察 {seconds:0.#} 秒）：未发现子进程、对外连接、自启动写入或释放文件等异常行为";
+
+            return new SandboxResult
+            {
+                Verdict = verdict,
+                Score = score,
+                Method = "dynamic",
+                Executed = executed,
+                Reasons = reasons,
+                Summary = summary,
+                ElapsedMs = sw.ElapsedMilliseconds
+            };
+        }
+        finally
+        {
+            try
+            {
+                if (job != IntPtr.Zero)
+                {
+                    TerminateJobObject(job, 1);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            if (hThread != IntPtr.Zero) CloseHandle(hThread);
+            if (hProcess != IntPtr.Zero) CloseHandle(hProcess);
+            if (job != IntPtr.Zero) CloseHandle(job);
+
+            // 杀完立刻删目录；进程退出可能有延迟，重试几次
+            for (var i = 0; i < 6; i++)
+            {
+                try
+                {
+                    if (Directory.Exists(runDir))
+                    {
+                        Directory.Delete(runDir, recursive: true);
+                    }
+
+                    break;
+                }
+                catch
+                {
+                    Thread.Sleep(120);
+                }
+            }
+        }
+    }
+
+    private static string SafeSampleName(string fileName)
+    {
+        var name = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "sample.exe";
+        }
+
+        foreach (var c in Path.GetInvalidFileNameChars())
+        {
+            name = name.Replace(c, '_');
+        }
+
+        var ext = Path.GetExtension(name).ToLowerInvariant();
+        if (ext is not (".exe" or ".scr" or ".com"))
+        {
+            name = (string.IsNullOrEmpty(name) ? "sample" : Path.GetFileNameWithoutExtension(name)) + ".exe";
+        }
+
+        return name;
+    }
+
+    private static bool IsSuspiciousChild(string lowerExe) => lowerExe is
+        "cmd.exe" or "powershell.exe" or "pwsh.exe" or "wscript.exe" or "cscript.exe" or
+        "mshta.exe" or "regsvr32.exe" or "rundll32.exe" or "certutil.exe" or "bitsadmin.exe" or
+        "schtasks.exe" or "sc.exe" or "wmic.exe" or "curl.exe" or "taskkill.exe" or "net.exe" or "net1.exe";
+
+    // ================= 注册表快照（P/Invoke，避免依赖 Microsoft.Win32.Registry 包） =================
+
+    private static readonly (IntPtr Hive, string Label, string SubKey)[] RunKeyTargets =
+    [
+        (new IntPtr(unchecked((int)0x80000001)), "HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run"),
+        (new IntPtr(unchecked((int)0x80000001)), "HKCU", @"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+        (new IntPtr(unchecked((int)0x80000002)), "HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run"),
+        (new IntPtr(unchecked((int)0x80000002)), "HKLM", @"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+        (new IntPtr(unchecked((int)0x80000002)), "HKLM", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
+        (new IntPtr(unchecked((int)0x80000002)), "HKLM", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce")
+    ];
+
+    private static Dictionary<string, string> SnapshotRunKeys()
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (hive, label, sub) in RunKeyTargets)
+        {
+            try
+            {
+                if (RegOpenKeyExW(hive, sub, 0, 0x20019 /* KEY_READ */, out var hKey) != 0)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    for (uint idx = 0; ; idx++)
+                    {
+                        var nameLen = 512u;
+                        var sb = new StringBuilder((int)nameLen);
+                        uint dataLen = 0;
+                        var type = 0u;
+                        var rc = RegEnumValueW(hKey, idx, sb, ref nameLen, IntPtr.Zero, out type, IntPtr.Zero, ref dataLen);
+                        if (rc == 259 /* ERROR_NO_MORE_ITEMS */)
+                        {
+                            break;
+                        }
+
+                        if (rc != 0 && rc != 234 /* ERROR_MORE_DATA */)
+                        {
+                            break;
+                        }
+
+                        sb.Clear();
+                        nameLen = 512;
+                        if (dataLen == 0 || dataLen > 64 * 1024)
+                        {
+                            // 空值也记录个占位，防止漏掉新建空值
+                            result[$"{label}\\{sub}\\{sb}"] = string.Empty;
+                            continue;
+                        }
+
+                        var buf = Marshal.AllocHGlobal((int)dataLen);
+                        try
+                        {
+                            var rc2 = RegEnumValueW(hKey, idx, sb, ref nameLen, IntPtr.Zero, out type, buf, ref dataLen);
+                            if (rc2 == 0)
+                            {
+                                var value = type switch
+                                {
+                                    1 => Marshal.PtrToStringUni(buf) ?? string.Empty, // REG_SZ
+                                    2 => Marshal.PtrToStringUni(buf) ?? string.Empty, // REG_EXPAND_SZ
+                                    _ => $"<type {type}, {dataLen} bytes>"
+                                };
+                                result[$"{label}\\{sub}\\{sb}"] = value;
+                            }
+                        }
+                        finally
+                        {
+                            Marshal.FreeHGlobal(buf);
+                        }
+                    }
+                }
+                finally
+                {
+                    RegCloseKey(hKey);
+                }
+            }
+            catch
+            {
+                // 读不到某个键就跳过
+            }
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, HashSet<string>> SnapshotStartup()
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in new[]
+                 {
+                     Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                     Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)
+                 })
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    foreach (var f in Directory.EnumerateFiles(dir))
+                    {
+                        set.Add(Path.GetFileName(f));
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            map[dir] = set;
+        }
+
+        return map;
+    }
+
+    // ================= 进程枚举 =================
+
+    private static List<(uint Pid, uint Ppid, string Exe)> SnapshotProcesses()
+    {
+        var list = new List<(uint, uint, string)>();
+        var snap = CreateToolhelp32Snapshot(0x00000002 /* TH32CS_SNAPPROCESS */, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1))
+        {
+            return list;
+        }
+
+        try
+        {
+            var pe = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (Process32FirstW(snap, ref pe))
+            {
+                do
+                {
+                    list.Add((pe.th32ProcessID, pe.th32ParentProcessID, pe.szExeFile ?? string.Empty));
+                }
+                while (Process32NextW(snap, ref pe));
+            }
+        }
+        finally
+        {
+            CloseHandle(snap);
+        }
+
+        return list;
+    }
+
+    // ================= 网络连接枚举 =================
+
+    private static List<string> SnapshotRemoteEndpoints(IEnumerable<uint> pids)
+    {
+        var pidSet = new HashSet<uint>(pids);
+        var list = new List<string>();
+        try
+        {
+            // IPv4
+            foreach (var row in EnumerateTcp4())
+            {
+                if (!pidSet.Contains(row.Pid) || row.State == 2 /* LISTEN */)
+                {
+                    continue;
+                }
+
+                if (row.RemoteAddr == 0 || row.RemotePort == 0)
+                {
+                    continue;
+                }
+
+                var ip = new IPAddress(new[]
+                {
+                    (byte)(row.RemoteAddr & 0xFF),
+                    (byte)((row.RemoteAddr >> 8) & 0xFF),
+                    (byte)((row.RemoteAddr >> 16) & 0xFF),
+                    (byte)((row.RemoteAddr >> 24) & 0xFF)
+                });
+                if (IPAddress.IsLoopback(ip))
+                {
+                    continue;
+                }
+
+                var port = (ushort)(((row.RemotePort & 0xFF) << 8) | ((row.RemotePort >> 8) & 0xFF));
+                list.Add($"{ip}:{port}");
+            }
+
+            // IPv6（只取非回环、非链路本地）
+            foreach (var row in EnumerateTcp6())
+            {
+                if (!pidSet.Contains(row.Pid) || row.State == 2)
+                {
+                    continue;
+                }
+
+                if (row.RemotePort == 0 || row.RemoteAddr.All(b => b == 0))
+                {
+                    continue;
+                }
+
+                var ip = new IPAddress(row.RemoteAddr);
+                if (IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6Multicast)
+                {
+                    continue;
+                }
+
+                var port = (ushort)(((row.RemotePort & 0xFF) << 8) | ((row.RemotePort >> 8) & 0xFF));
+                list.Add($"[{ip}]:{port}");
+            }
+        }
+        catch
+        {
+            // 枚举失败忽略
+        }
+
+        return list;
+    }
+
+    private struct Tcp4Row
+    {
+        public uint State;
+        public uint RemoteAddr;
+        public uint RemotePort;
+        public uint Pid;
+    }
+
+    private static List<Tcp4Row> EnumerateTcp4()
+    {
+        var rows = new List<Tcp4Row>();
+        var size = 0;
+        var af = 2; // AF_INET
+        var tableClass = 5; // TCP_TABLE_OWNER_PID_ALL
+        var rc = GetExtendedTcpTable(IntPtr.Zero, ref size, false, af, tableClass, 0);
+        if (rc != 122 /* ERROR_INSUFFICIENT_BUFFER */ || size <= 0)
+        {
+            return rows;
+        }
+
+        var buf = Marshal.AllocHGlobal(size);
+        try
+        {
+            rc = GetExtendedTcpTable(buf, ref size, false, af, tableClass, 0);
+            if (rc != 0)
+            {
+                return rows;
+            }
+
+            var count = Marshal.ReadInt32(buf);
+            var ptr = IntPtr.Add(buf, 4);
+            var rowSize = 24; // 6 * uint
+            for (var i = 0; i < count; i++)
+            {
+                var p = IntPtr.Add(ptr, i * rowSize);
+                rows.Add(new Tcp4Row
+                {
+                    State = (uint)Marshal.ReadInt32(p, 0),
+                    RemoteAddr = (uint)Marshal.ReadInt32(p, 12),
+                    RemotePort = (uint)Marshal.ReadInt32(p, 16),
+                    Pid = (uint)Marshal.ReadInt32(p, 20)
+                });
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
+
+        return rows;
+    }
+
+    private struct Tcp6Row
+    {
+        public byte[] RemoteAddr;
+        public uint RemotePort;
+        public uint State;
+        public uint Pid;
+    }
+
+    private static List<Tcp6Row> EnumerateTcp6()
+    {
+        var rows = new List<Tcp6Row>();
+        var size = 0;
+        var af = 23; // AF_INET6
+        var tableClass = 5;
+        var rc = GetExtendedTcpTable(IntPtr.Zero, ref size, false, af, tableClass, 0);
+        if (rc != 122 || size <= 0)
+        {
+            return rows;
+        }
+
+        var buf = Marshal.AllocHGlobal(size);
+        try
+        {
+            rc = GetExtendedTcpTable(buf, ref size, false, af, tableClass, 0);
+            if (rc != 0)
+            {
+                return rows;
+            }
+
+            var count = Marshal.ReadInt32(buf);
+            var ptr = IntPtr.Add(buf, 4);
+            // MIB_TCP6ROW_OWNER_PID: 16 + 4 + 4 + 16 + 4 + 4 + 4 + 4 = 56 bytes
+            const int rowSize = 56;
+            for (var i = 0; i < count; i++)
+            {
+                var p = IntPtr.Add(ptr, i * rowSize);
+                var remote = new byte[16];
+                Marshal.Copy(IntPtr.Add(p, 24), remote, 0, 16);
+                var remotePort = (uint)Marshal.ReadInt32(p, 44);
+                var state = (uint)Marshal.ReadInt32(p, 48);
+                var pid = (uint)Marshal.ReadInt32(p, 52);
+                rows.Add(new Tcp6Row { RemoteAddr = remote, RemotePort = remotePort, State = state, Pid = pid });
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
+
+        return rows;
+    }
+
+    // ================= 进程启动（低完整性 / Job） =================
+
+    private static IntPtr CreateSandboxJob()
+    {
+        var job = CreateJobObjectW(IntPtr.Zero, null);
+        if (job == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        info.BasicLimitInformation.LimitFlags =
+            0x00002000 /* KILL_ON_JOB_CLOSE */ |
+            0x00000008 /* ACTIVE_PROCESS */ |
+            0x00000020 /* PRIORITY_CLASS */ |
+            0x00000200 /* JOB_MEMORY */ |
+            0x00000400 /* DIE_ON_UNHANDLED_EXCEPTION */;
+        info.BasicLimitInformation.ActiveProcessLimit = 12;
+        info.JobMemoryLimit = new UIntPtr(512UL * 1024 * 1024);
+        info.BasicLimitInformation.PriorityClass = 0x00004000; // BELOW_NORMAL_PRIORITY_CLASS
+
+        var size = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+        var ptr = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(info, ptr, false);
+            if (!SetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, ptr, (uint)size))
+            {
+                // 部分限制项在旧系统不支持时退回最小集合
+                var minimal = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                minimal.BasicLimitInformation.LimitFlags = 0x00002000;
+                Marshal.StructureToPtr(minimal, ptr, false);
+                SetInformationJobObject(job, 9, ptr, (uint)size);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
+
+        // UI 限制单独设置（JobObjectBasicUIRestrictions = 4）：禁剪贴板、禁切桌面、禁改显示设置等
+        var uiSize = Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>();
+        var uiPtr = Marshal.AllocHGlobal(uiSize);
+        try
+        {
+            var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS
+            {
+                UiRestrictions =
+                    0x00000001 /* HANDLES */ | 0x00000002 /* READCLIPBOARD */ | 0x00000004 /* WRITECLIPBOARD */ |
+                    0x00000008 /* SYSTEMPARAMETERS */ | 0x00000010 /* DISPLAYSETTINGS */ | 0x00000020 /* GLOBALATOMS */ |
+                    0x00000040 /* DESKTOP */ | 0x00000080 /* EXITWINDOWS */
+            };
+            Marshal.StructureToPtr(ui, uiPtr, false);
+            SetInformationJobObject(job, 4 /* JobObjectBasicUIRestrictions */, uiPtr, (uint)uiSize);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(uiPtr);
+        }
+
+        return job;
+    }
+
+    private static bool TryStartSuspended(string samplePath, string workDir, out IntPtr hProcess, out IntPtr hThread)
+    {
+        hProcess = IntPtr.Zero;
+        hThread = IntPtr.Zero;
+        var cmd = new StringBuilder("\"" + samplePath + "\"");
+        const uint flags = 0x00000004u /* CREATE_SUSPENDED */ | 0x08000000u /* CREATE_NO_WINDOW */ |
+                           0x00000200u /* CREATE_NEW_PROCESS_GROUP */ | 0x00004000u /* BELOW_NORMAL_PRIORITY_CLASS */;
+        var si = new STARTUPINFOW { cb = (uint)Marshal.SizeOf<STARTUPINFOW>() };
+
+        // 先尝试低完整性令牌；失败退回普通令牌（仍然受 Job 限制）
+        var lowToken = TryCreateLowIntegrityToken();
+        if (lowToken != IntPtr.Zero)
+        {
+            try
+            {
+                if (CreateProcessAsUserW(lowToken, null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out var pi))
+                {
+                    hProcess = pi.hProcess;
+                    hThread = pi.hThread;
+                    return true;
+                }
+            }
+            finally
+            {
+                CloseHandle(lowToken);
+            }
+        }
+
+        cmd = new StringBuilder("\"" + samplePath + "\"");
+        if (CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out var pi2))
+        {
+            hProcess = pi2.hProcess;
+            hThread = pi2.hThread;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IntPtr TryCreateLowIntegrityToken()
+    {
+        IntPtr hToken = IntPtr.Zero;
+        IntPtr hDup = IntPtr.Zero;
+        IntPtr pSid = IntPtr.Zero;
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), 0x0001 /* ASSIGN_PRIMARY */ | 0x0002 /* DUPLICATE */ | 0x0008 /* QUERY */ | 0x0080 /* ADJUST_DEFAULT */ | 0x0100 /* ADJUST_SESSIONID */, out hToken))
+            {
+                return IntPtr.Zero;
+            }
+
+            if (!DuplicateTokenEx(hToken, 0x02000000 /* MAXIMUM_ALLOWED */, IntPtr.Zero, 2 /* SecurityImpersonation */, 1 /* TokenPrimary */, out hDup))
+            {
+                return IntPtr.Zero;
+            }
+
+            if (!ConvertStringSidToSidW("S-1-16-4096" /* Low integrity */, out pSid))
+            {
+                CloseHandle(hDup);
+                return IntPtr.Zero;
+            }
+
+            var tml = new TOKEN_MANDATORY_LABEL { Sid = pSid, Attributes = 0x00000020 /* SE_GROUP_INTEGRITY */ };
+            var size = Marshal.SizeOf<TOKEN_MANDATORY_LABEL>();
+            var ptr = Marshal.AllocHGlobal(size);
+            var ok = false;
+            try
+            {
+                Marshal.StructureToPtr(tml, ptr, false);
+                ok = SetTokenInformation(hDup, 25 /* TokenIntegrityLevel */, ptr, (uint)size);
+                if (!ok)
+                {
+                    // 有些实现要求缓冲区连带 SID 长度
+                    ok = SetTokenInformation(hDup, 25, ptr, (uint)(size + GetLengthSid(pSid)));
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+
+            if (!ok)
+            {
+                CloseHandle(hDup);
+                return IntPtr.Zero;
+            }
+
+            return hDup;
+        }
+        catch
+        {
+            if (hDup != IntPtr.Zero) CloseHandle(hDup);
+            return IntPtr.Zero;
+        }
+        finally
+        {
+            if (pSid != IntPtr.Zero) LocalFree(pSid);
+            if (hToken != IntPtr.Zero) CloseHandle(hToken);
+        }
+    }
+
+    /// <summary>用 icacls 把沙箱目录标成低完整性，低完整性进程才能在里面写释放文件。</summary>
+    private static void TryMarkLowIntegrity(string dir)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("icacls.exe", $"\"{dir}\" /setintegritylevel (OI)(CI)Low")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = Process.Start(psi);
+            if (p is not null)
+            {
+                p.WaitForExit(3000);
+            }
+        }
+        catch
+        {
+            // 标不上也不阻塞：低完整性进程只是写不进这个目录
+        }
+    }
+
+    // ================= P/Invoke =================
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_UI_RESTRICTIONS
+    {
+        public uint UiRestrictions;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct STARTUPINFOW
+    {
+        public uint cb;
+        public string? lpReserved;
+        public string? lpDesktop;
+        public string? lpTitle;
+        public uint dwX;
+        public uint dwY;
+        public uint dwXSize;
+        public uint dwYSize;
+        public uint dwXCountChars;
+        public uint dwYCountChars;
+        public uint dwFillAttribute;
+        public uint dwFlags;
+        public ushort wShowWindow;
+        public ushort cbReserved2;
+        public IntPtr lpReserved2;
+        public IntPtr hStdInput;
+        public IntPtr hStdOutput;
+        public IntPtr hStdError;
+    }
+[StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_INFORMATION
+    {
+        public IntPtr hProcess;
+        public IntPtr hThread;
+        public uint dwProcessId;
+        public uint dwThreadId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TOKEN_MANDATORY_LABEL
+    {
+        public IntPtr Sid;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr hJob, int infoClass, IntPtr lpInfo, uint cbInfo);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr h);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(IntPtr hThread);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetProcessId(IntPtr process);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessW(string? lpApplicationName, StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags,
+        IntPtr lpEnvironment, string? lpCurrentDirectory, ref STARTUPINFOW lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool CreateProcessAsUserW(IntPtr hToken, string? lpApplicationName, StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags,
+        IntPtr lpEnvironment, string? lpCurrentDirectory, ref STARTUPINFOW lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool DuplicateTokenEx(IntPtr hExistingToken, uint dwDesiredAccess, IntPtr lpTokenAttributes,
+        int impersonationLevel, int tokenType, out IntPtr phNewToken);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool ConvertStringSidToSidW(string stringSid, out IntPtr sid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, IntPtr tokenInformation, uint tokenInformationLength);
+
+    [DllImport("advapi32.dll")]
+    private static extern uint GetLengthSid(IntPtr pSid);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int RegOpenKeyExW(IntPtr hKey, string lpSubKey, uint ulOptions, uint samDesired, out IntPtr phkResult);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int RegEnumValueW(IntPtr hKey, uint dwIndex, StringBuilder lpValueName, ref uint lpcchValueName,
+        IntPtr lpReserved, out uint lpType, IntPtr lpData, ref uint lpcbData);
+
+    [DllImport("advapi32.dll")]
+    private static extern int RegCloseKey(IntPtr hKey);
+
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    private static extern uint GetExtendedTcpTable(IntPtr pTcpTable, ref int pdwSize, bool bOrder, int ulAf, int tableClass, int reserved);
+}

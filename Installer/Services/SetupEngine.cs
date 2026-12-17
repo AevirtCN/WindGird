@@ -1,0 +1,542 @@
+using System.Diagnostics;
+using System.Security.Principal;
+using Microsoft.Win32;
+
+namespace WindGird.Setup.Services;
+
+internal sealed class InstallOptions
+{
+    public string TargetDir { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindGird");
+
+    public bool InstallCertificate { get; set; } = true;
+    public bool DesktopShortcut { get; set; } = true;
+    public bool StartMenuShortcut { get; set; } = true;
+    public bool RegisterShellMenu { get; set; } = true;
+    public bool LaunchAfter { get; set; }
+}
+
+internal sealed record ProgressReport(string Message, double? Fraction = null, bool IsError = false);
+
+internal sealed record InstallResult(bool Success, string Message, string ExecutablePath, bool CertificateInstalled);
+
+/// <summary>
+/// 安装流程本体：切载荷 → 解压 → 装根证书 → 结束旧进程 → 铺文件 → 快捷方式 → 右键菜单。
+/// 界面和 --silent 命令行都调这一个入口，避免两条路径行为不一致。
+/// </summary>
+internal static class SetupEngine
+{
+    public static bool IsElevated
+    {
+        get
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+    }
+
+    public static async Task<InstallResult> RunAsync(
+        InstallOptions options,
+        IProgress<ProgressReport> progress,
+        CancellationToken cancellationToken)
+    {
+        string? tempRoot = null;
+        var certInstalled = false;
+
+        void Report(string message, double? fraction = null) =>
+            progress.Report(new ProgressReport(message, fraction));
+
+        try
+        {
+            string stage;
+
+            if (Payload.HasExternalStage)
+            {
+                // 单文件安装包已经把 app/ cert/ 解在本地了，这里再用一份就白解一次 180MB
+                Report("安装文件已在本地，跳过二次解压。", 0.30);
+                stage = Payload.ExternalStage!;
+            }
+            else
+            {
+                Report("读取安装包内的压缩载荷…", 0.02);
+                var info = Payload.Locate();
+                Report($"载荷 {info.SizeMb:0.0} MB（7z / LZMA2 极限压缩），开始解包。", 0.05);
+
+                tempRoot = Path.Combine(Path.GetTempPath(), "WindGirdSetup", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tempRoot);
+
+                var archive = Payload.SpillArchive(info, tempRoot, new Progress<double>(p =>
+                    Report($"释放压缩载荷 {p * 100:0}%", 0.05 + (p * 0.20))));
+                Report("压缩载荷已就位。", 0.26);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var sevenZip = Payload.ExtractSevenZip(tempRoot);
+                stage = Path.Combine(tempRoot, "stage");
+                Report("调 7-Zip 解压安装文件（极限压缩包，这一步最慢）…", 0.30);
+                await Task.Run(() => Payload.Decompress(sevenZip, archive, stage, m => Report(m, 0.34)), cancellationToken);
+            }
+
+            if (!Directory.Exists(Path.Combine(stage, "app")))
+            {
+                throw new InvalidOperationException("压缩包里找不到 app 目录，安装包内容损坏。");
+            }
+
+            var payloadExe = Path.Combine(stage, "app", "WindGird.exe");
+            if (!File.Exists(payloadExe))
+            {
+                throw new InvalidOperationException("压缩包里找不到 WindGird.exe，安装包内容损坏。");
+            }
+
+            Report("文件解压完成。", 0.50);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // ---- 根证书 ----
+            if (options.InstallCertificate)
+            {
+                var cerPath = Path.Combine(stage, "cert", "WindGird.cer");
+                Report("正在把根证书装进“受信任的根证书颁发机构”…", 0.55);
+
+                if (!IsElevated)
+                {
+                    throw new UnauthorizedAccessException("安装根证书需要管理员权限。");
+                }
+
+                using var cert = CertTools.Load(cerPath);
+                Report("证书：" + CertTools.Describe(cert), 0.58);
+                certInstalled = CertTools.InstallMachineRoot(cert);
+                Report(certInstalled ? "根证书已安装到本地计算机。" : "根证书已存在，跳过。", 0.62);
+            }
+            else
+            {
+                Report("已跳过根证书安装（会影响签名信任与“未知发布者”提示）。", 0.62);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // ---- 结束正在运行的旧实例 ----
+            var killed = StopRunningInstances();
+            if (killed > 0)
+            {
+                Report($"已结束 {killed} 个正在运行的 WindGird 进程（否则文件被占用）。", 0.64);
+            }
+
+            // ---- 铺文件 ----
+            Report($"安装到 {options.TargetDir} …", 0.68);
+            var copied = await Task.Run(() => CopyTree(Path.Combine(stage, "app"), options.TargetDir, cancellationToken), cancellationToken);
+            Report($"已写入 {copied} 个文件。", 0.86);
+
+            // ---- 快捷方式 ----
+            var installedExe = Path.Combine(options.TargetDir, "WindGird.exe");
+            var icon = Path.Combine(options.TargetDir, "Assets", "WindGird.ico");
+            var uninstallScript = Path.Combine(options.TargetDir, "Assets", "uninstall.ps1");
+            if (!File.Exists(uninstallScript))
+            {
+                var stagedScript = Path.Combine(stage, "app", "Assets", "uninstall.ps1");
+                if (File.Exists(stagedScript))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(uninstallScript)!);
+                    File.Copy(stagedScript, uninstallScript, true);
+                }
+            }
+
+            if (!File.Exists(uninstallScript))
+            {
+                throw new InvalidOperationException("安装包缺少卸载脚本 Assets\\uninstall.ps1，安装包内容不完整。");
+            }
+
+            if (options.DesktopShortcut)
+            {
+                var lnk = Path.Combine(Shortcuts.DesktopPath, "WindGird Plus.lnk");
+                if (Shortcuts.TryCreate(lnk, installedExe, null, options.TargetDir, File.Exists(icon) ? icon : null, out var err))
+                {
+                    Report("已创建桌面快捷方式。", 0.89);
+                }
+                else
+                {
+                    Report("桌面快捷方式创建失败：" + err, 0.89);
+                }
+            }
+
+            if (options.StartMenuShortcut)
+            {
+                var dir = Path.Combine(Shortcuts.StartMenuProgramsPath, "WindGird");
+                Directory.CreateDirectory(dir);
+                var lnk = Path.Combine(dir, "WindGird Plus.lnk");
+                if (Shortcuts.TryCreate(lnk, installedExe, null, options.TargetDir, File.Exists(icon) ? icon : null, out var err))
+                {
+                    Report("已创建开始菜单项。", 0.91);
+                }
+                else
+                {
+                    Report("开始菜单项创建失败：" + err, 0.91);
+                }
+
+                var uninstallLnk = Path.Combine(dir, "卸载 WindGird Plus.lnk");
+                var psExe = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System),
+                    "WindowsPowerShell", "v1.0", "powershell.exe");
+                if (Shortcuts.TryCreate(
+                        uninstallLnk,
+                        psExe,
+                        BuildUninstallArguments(uninstallScript, options.TargetDir),
+                        options.TargetDir,
+                        File.Exists(icon) ? icon : null,
+                        out var uninstallErr))
+                {
+                    Report("已创建开始菜单卸载项。", 0.92);
+                }
+                else
+                {
+                    Report("开始菜单卸载项创建失败：" + uninstallErr, 0.92);
+                }
+            }
+
+            // ---- 系统“应用和功能”卸载项 ----
+            if (File.Exists(installedExe))
+            {
+                try
+                {
+                    if (RegisterUninstallEntry(options.TargetDir, uninstallScript, installedExe, icon))
+                    {
+                        Report("已注册系统卸载项（设置 → 应用 → 已安装的应用）。", 0.93);
+                    }
+                    else
+                    {
+                        Report("系统卸载项注册失败（仍可通过开始菜单卸载）。", 0.93);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Report("系统卸载项注册失败：" + ex.Message, 0.93);
+                }
+            }
+
+            // ---- 右键菜单 ----
+            if (options.RegisterShellMenu && File.Exists(installedExe))
+            {
+                Report("注册“用 WindGird 扫描”右键菜单…", 0.93);
+                try
+                {
+                    using var process = Process.Start(new ProcessStartInfo(installedExe, "--shell-register")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    process?.WaitForExit(15_000);
+                    Report("右键菜单已注册（当前用户）。", 0.95);
+                }
+                catch (Exception ex)
+                {
+                    Report("右键菜单注册失败：" + ex.Message, 0.95);
+                }
+            }
+
+            // ---- 清理 ----
+            try
+            {
+                if (tempRoot is not null && Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, true);
+                }
+            }
+            catch
+            {
+                // 临时目录删不掉不影响安装结果
+            }
+
+            Report("安装完成。", 1.0);
+            return new InstallResult(true, "安装完成", installedExe, certInstalled);
+        }
+        catch (OperationCanceledException)
+        {
+            return new InstallResult(false, "安装已取消。", string.Empty, certInstalled);
+        }
+        catch (Exception ex)
+        {
+            return new InstallResult(false, ex.Message, string.Empty, certInstalled);
+        }
+    }
+
+    private static int StopRunningInstances()
+    {
+        var killed = 0;
+        foreach (var process in Process.GetProcessesByName("WindGird"))
+        {
+            try
+            {
+                process.Kill(true);
+                process.WaitForExit(5000);
+                killed++;
+            }
+            catch
+            {
+                // 权限不够或进程已退出：继续，后面复制文件时再报错
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return killed;
+    }
+
+    private static int CopyTree(string source, string target, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(target);
+        var count = 0;
+
+        foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(dir.Replace(source, target));
+        }
+
+        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var destination = file.Replace(source, target);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, true);
+            count++;
+        }
+
+        return count;
+    }
+
+    private const string PinnedThumbprint = "CBEA3F2C824671AB848A02ABDDF04EB26DE7BA29";
+    private const string UninstallKeyName = "WindGirdPlus";
+
+    private static string PowerShellPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.System),
+        "WindowsPowerShell", "v1.0", "powershell.exe");
+
+    /// <summary>开始菜单卸载快捷方式 / 系统卸载项的 PowerShell 参数。</summary>
+    private static string BuildUninstallArguments(string scriptPath, string targetDir, string extra = "")
+    {
+        var args = $"-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{scriptPath}\" -TargetDir \"{targetDir}\"";
+        return string.IsNullOrWhiteSpace(extra) ? args : args + " " + extra;
+    }
+
+    private static bool RegisterUninstallEntry(string targetDir, string uninstallScript, string installedExe, string icon)
+    {
+        var psExe = PowerShellPath;
+        if (!File.Exists(psExe))
+        {
+            psExe = "powershell.exe";
+        }
+
+        var version = typeof(SetupEngine).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+        long bytes = 0;
+        try
+        {
+            foreach (var file in Directory.GetFiles(targetDir, "*", SearchOption.AllDirectories))
+            {
+                bytes += new FileInfo(file).Length;
+            }
+        }
+        catch
+        {
+            // 大小统计失败不影响卸载项
+        }
+
+        var estimatedKb = (int)Math.Min(int.MaxValue, Math.Max(1, bytes / 1024));
+        var iconValue = File.Exists(icon) ? icon + ",0" : installedExe + ",0";
+        var hives = IsElevated
+            ? new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser }
+            : new[] { RegistryHive.CurrentUser };
+
+        foreach (var hive in hives)
+        {
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+                using var key = baseKey.CreateSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallKeyName,
+                    writable: true);
+                if (key is null)
+                {
+                    continue;
+                }
+
+                key.SetValue("DisplayName", "WindGird Plus", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", version, RegistryValueKind.String);
+                key.SetValue("Publisher", "AevirtCN", RegistryValueKind.String);
+                key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
+                key.SetValue("DisplayIcon", iconValue, RegistryValueKind.String);
+                key.SetValue("UninstallString",
+                    $"\"{psExe}\" " + BuildUninstallArguments(uninstallScript, targetDir),
+                    RegistryValueKind.String);
+                key.SetValue("QuietUninstallString",
+                    $"\"{psExe}\" " + BuildUninstallArguments(uninstallScript, targetDir, "-Confirmed -Silent"),
+                    RegistryValueKind.String);
+                key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"), RegistryValueKind.String);
+                key.SetValue("URLInfoAbout", "https://github.com/AevirtCN/WindGird-Features", RegistryValueKind.String);
+                key.SetValue("EstimatedSize", estimatedKb, RegistryValueKind.DWord);
+                key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                return true;
+            }
+            catch
+            {
+                // 当前 hive 没权限就试下一个
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 卸载：结束进程、移除右键菜单、系统卸载项、快捷方式、根证书，再删安装目录。
+    /// 用户数据（%LOCALAPPDATA%\WindGird）保留；独立卸载脚本负责开始菜单 / 设置里的交互卸载。
+    /// </summary>
+    public static bool Uninstall(string targetDir, IProgress<ProgressReport> progress)
+    {
+        var warnings = new List<string>();
+
+        void Warn(string step, Exception ex) => warnings.Add(step + "：" + ex.Message);
+
+        try
+        {
+            progress.Report(new ProgressReport("结束正在运行的 WindGird 进程…", 0.1));
+            StopRunningInstances();
+
+            progress.Report(new ProgressReport("移除右键菜单…", 0.2));
+            var exe = Path.Combine(targetDir, "WindGird.exe");
+            if (File.Exists(exe))
+            {
+                try
+                {
+                    using var process = Process.Start(new ProcessStartInfo(exe, "--shell-unregister")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    process?.WaitForExit(10_000);
+                }
+                catch (Exception ex)
+                {
+                    Warn("执行右键菜单注销失败", ex);
+                }
+            }
+
+            try
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\*\shell\WindGird.Scan", false);
+                Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\Directory\shell\WindGird.Scan", false);
+            }
+            catch (Exception ex)
+            {
+                Warn("清理右键菜单注册表失败", ex);
+            }
+
+            progress.Report(new ProgressReport("移除系统卸载项…", 0.3));
+            foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+            {
+                try
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+                    baseKey.DeleteSubKeyTree(
+                        @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallKeyName,
+                        throwOnMissingSubKey: false);
+                }
+                catch (Exception ex)
+                {
+                    Warn("清理系统卸载项失败", ex);
+                }
+            }
+
+            progress.Report(new ProgressReport("移除本程序安装的根证书…", 0.4));
+            try
+            {
+                CertTools.RemoveMachineRoot(PinnedThumbprint);
+            }
+            catch (Exception ex)
+            {
+                Warn("移除根证书失败", ex);
+            }
+
+            progress.Report(new ProgressReport("删除快捷方式…", 0.55));
+            foreach (var lnk in new[]
+                     {
+                         Path.Combine(Shortcuts.DesktopPath, "WindGird Plus.lnk"),
+                         Path.Combine(Shortcuts.CommonDesktopPath, "WindGird Plus.lnk")
+                     })
+            {
+                try
+                {
+                    if (File.Exists(lnk))
+                    {
+                        File.Delete(lnk);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Warn("删除桌面快捷方式失败", ex);
+                }
+            }
+
+            foreach (var dir in new[]
+                     {
+                         Path.Combine(Shortcuts.StartMenuProgramsPath, "WindGird"),
+                         Path.Combine(Shortcuts.CommonProgramsPath, "WindGird")
+                     })
+            {
+                try
+                {
+                    if (Directory.Exists(dir))
+                    {
+                        Directory.Delete(dir, true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Warn("删除开始菜单项失败", ex);
+                }
+            }
+
+            progress.Report(new ProgressReport("删除安装目录…", 0.75));
+            if (Directory.Exists(targetDir))
+            {
+                Exception? lastError = null;
+                for (var attempt = 0; attempt < 4; attempt++)
+                {
+                    try
+                    {
+                        Directory.Delete(targetDir, true);
+                        lastError = null;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex;
+                        Thread.Sleep(400);
+                    }
+                }
+
+                if (lastError is not null)
+                {
+                    throw new IOException("安装目录仍有文件被占用，无法删除。", lastError);
+                }
+            }
+
+            if (warnings.Count == 0)
+            {
+                progress.Report(new ProgressReport("卸载完成。用户数据已保留（%LOCALAPPDATA%\\WindGird）。", 1.0));
+                return true;
+            }
+
+            progress.Report(new ProgressReport(
+                "卸载完成，但以下步骤未完全成功：" + string.Join("；", warnings),
+                1.0,
+                true));
+            return false;
+        }
+        catch (Exception ex)
+        {
+            progress.Report(new ProgressReport("卸载失败：" + ex.Message, 1.0, true));
+            return false;
+        }
+    }
+}

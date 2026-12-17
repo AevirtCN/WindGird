@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ScanHarness</AssemblyName>
+    <RootNamespace>ScanHarness</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Models\PeRecord.cs" Link="Shared\PeRecord.cs" />
+    <Compile Include="..\..\Services\Pe\*.cs" LinkBase="Shared\Pe" />
+    <Compile Include="..\..\Services\LocalScanner.cs" Link="Shared\LocalScanner.cs" />
+    <Compile Include="..\..\Services\AppSettings.cs" Link="Shared\AppSettings.cs" />
+    <Compile Include="..\..\Services\AuditLog.cs" Link="Shared\AuditLog.cs" />
+    <Compile Include="..\..\Services\Security\AuthenticodeTrust.cs" Link="Shared\AuthenticodeTrust.cs" />
+    <Compile Include="..\..\Services\Engine\*.cs" LinkBase="Shared\Engine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\training\checkpoints\availtr_v3.1_ultra.onnx" Link="Assets\availtr_v3.1_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_v3.2_ultra.onnx" Link="Assets\availtr_v3.2_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Installer\Assets\7z.exe" Link="Assets\7z.exe" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Installer\Assets\7z.dll" Link="Assets\7z.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.1" />
+  </ItemGroup>
+
+</Project>
