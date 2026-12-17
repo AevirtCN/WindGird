@@ -200,7 +200,7 @@ internal sealed class BootForm : Form
 
         using (var grey = new SolidBrush(Color.FromArgb(122, 130, 145)))
         {
-            g.DrawString("安装程序 2.0", subFont, grey, 94, 62);
+            g.DrawString("安装程序 1.0.0 Beta 公测版", subFont, grey, 94, 62);
         }
 
         // 状态行

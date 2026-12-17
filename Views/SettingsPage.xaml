@@ -474,7 +474,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 2.0（WinUI 3 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.0.0 Beta 公测版（WinUI 3 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

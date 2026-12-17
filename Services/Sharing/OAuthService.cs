@@ -32,7 +32,7 @@ public static class OAuthService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/1.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         return client;
     }

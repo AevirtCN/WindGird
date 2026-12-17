@@ -70,7 +70,7 @@ public sealed partial class MainWindow : Window
         }
 
         AdminBar.IsOpen = !SetupEngine.IsElevated;
-        VersionText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "2.0.0");
+        VersionText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0") + " Beta 公测版";
 
         if (!SetupEngine.IsElevated)
         {

@@ -6,10 +6,13 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>WindGirdPlusSetup</AssemblyName>
     <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
-    <Version>2.0.0</Version>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0 Beta 公测版</InformationalVersion>
     <AssemblyTitle>WindGird Plus 安装程序</AssemblyTitle>
     <Product>WindGird Plus</Product>
-    <Company>WindGird</Company>
+    <Company>AevirtCN</Company>
 
     <!-- 单文件：运行时、WinForms、内嵌载荷全部塞进一个 exe -->
     <SelfContained>true</SelfContained>

@@ -49,7 +49,7 @@ public static class SampleRepoService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("WindGird-Plus/1.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         return client;
     }
@@ -385,7 +385,7 @@ public static class SampleRepoService
             detectedAt = ctx.DetectedAt.ToString("O"),
             submittedAt = DateTimeOffset.Now.ToString("O"),
             submitter,
-            windgirdVersion = "2.0.0",
+            windgirdVersion = "1.0.0-beta",
             source = "windgird-plus"
         };
     }
