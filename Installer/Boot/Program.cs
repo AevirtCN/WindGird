@@ -315,19 +315,31 @@ internal sealed class BootForm : Form
 
             // 解包后目录结构：app\（主程序）cert\（根证书）installer\（安装向导本体，里面不含载荷）
             var setupExe = Path.Combine(workDir, "installer", "WindGirdSetup.exe");
-            if (!File.Exists(setupExe))
+            var setupDll = Path.Combine(workDir, "installer", "WindGirdSetup.dll");
+            if (!File.Exists(setupExe) || !File.Exists(setupDll))
             {
-                throw new InvalidOperationException("安装包不完整：找不到 installer\\WindGirdSetup.exe。");
+                throw new InvalidOperationException("安装包不完整：找不到 installer\\WindGirdSetup.exe 或 WindGirdSetup.dll。");
             }
 
             SetStatus("正在启动安装向导…", 1.0);
 
-            Process.Start(new ProcessStartInfo(setupExe)
+            var wizard = Process.Start(new ProcessStartInfo(setupExe)
             {
                 UseShellExecute = true,
                 Arguments = $"--payload-dir \"{workDir}\"",
                 WorkingDirectory = Path.GetDirectoryName(setupExe)!
             });
+            if (wizard is null)
+            {
+                throw new InvalidOperationException("无法启动安装向导进程。");
+            }
+
+            // 安装向导若在启动阶段就闪退，不要静默关掉引导窗，直接把退出码和日志位置告诉用户。
+            if (wizard.WaitForExit(1500) && wizard.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    $"安装向导启动后立即退出（代码 0x{wizard.ExitCode:X8}）。\n日志：{Path.Combine(Path.GetTempPath(), "WindGirdSetup", "setup.log")}");
+            }
 
             Post(Close);
         }
