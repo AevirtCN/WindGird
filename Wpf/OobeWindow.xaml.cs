@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -10,16 +11,40 @@ using WindGird.UI.Services.Sharing;
 namespace WindGird.Wpf;
 
 /// <summary>
-/// V1.1 统一 WPF OOBE：六步完整配置 + 一键浏览器 OAuth + 全局液态玻璃 + 完成时先快后慢的关键帧放大补间。
-/// 不再出现 Client ID / Secret / 仓库 owner / repo 输入框，目标仓库固定为官方样本库。
+/// V1.1.5 WPF 首次配置：简洁浅色界面、步骤导航、配置预设、开机自启、固定官方样本库 OAuth，
+/// 以及完成后到主界面的窗口过渡。
 /// </summary>
 public partial class OobeWindow : Window
 {
     private const int StepCount = 6;
-    private static readonly string[] StepNames =
+    private static readonly string[] PageTags =
     {
-        "使用条款与隐私", "实时防护与系统集成", "检测引擎", "外观与体验", "样本共享与账户", "完成"
+        "欢迎", "防护", "引擎", "外观", "共享", "完成"
     };
+    private static readonly string[] PageTitles =
+    {
+        "欢迎使用 WindGird Plus", "实时防护与系统集成", "检测引擎与判定策略", "外观与体验", "样本共享与账户绑定", "配置完成"
+    };
+    private static readonly string[] PageSubtitles =
+    {
+        "完成以下设置后即可开始使用，之后可以随时在设置中修改。",
+        "选择需要的防护和系统功能。",
+        "调整检测模型、推理强度与深度检测选项。",
+        "选择主界面主题与窗口效果。",
+        "是否分享样本由你决定；共享前需要绑定 GitHub 或 Gitee 账户。",
+        "确认配置后点击完成，进入主界面概览。"
+    };
+
+    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
+    private static readonly SolidColorBrush ActiveItemBrush = new(Color.FromRgb(0xEA, 0xF2, 0xFF));
+    private static readonly SolidColorBrush ActiveBorderBrush = new(Color.FromRgb(0xD6, 0xE4, 0xFF));
+    private static readonly SolidColorBrush DotIdleBrush = new(Color.FromRgb(0xE8, 0xEC, 0xF3));
+    private static readonly SolidColorBrush DotDoneBrush = new(Color.FromRgb(0xDB, 0xEA, 0xFE));
+    private static readonly SolidColorBrush InkBrush = new(Color.FromRgb(0x1F, 0x29, 0x37));
+    private static readonly SolidColorBrush InkSoftBrush = new(Color.FromRgb(0x4B, 0x55, 0x63));
+    private static readonly SolidColorBrush InkMutedBrush = new(Color.FromRgb(0x8A, 0x94, 0xA6));
+    private static readonly SolidColorBrush AccentTextBrush = new(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly SolidColorBrush AccentDotBrush = new(Color.FromRgb(0x25, 0x63, 0xEB));
 
     private int _step;
     private bool _loading = true;
@@ -33,7 +58,7 @@ public partial class OobeWindow : Window
     public OobeWindow()
     {
         InitializeComponent();
-        GlassWindowHelper.Apply(this);
+        GlassWindowHelper.Apply(this, true);
 
         ModelBox.ItemsSource = ModelCatalog.Models.Select(m => m.Name).ToList();
         StrengthBox.ItemsSource = new[]
@@ -46,7 +71,13 @@ public partial class OobeWindow : Window
         RepoLinkText.Text = BuiltinOAuthConfig.SampleRepoUrl;
         LoadFromSettings();
         _loading = false;
-        GoTo(0);
+        GoTo(0, false);
+
+        Loaded += (_, _) =>
+        {
+            UpdateProgress(true);
+            PlayWindowIntro();
+        };
 
         Closed += (_, _) =>
         {
@@ -55,6 +86,11 @@ public partial class OobeWindow : Window
                 _tcs?.TrySetResult(false);
                 Finished?.Invoke(false);
             }
+        };
+
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && !_busy && !_completed) Close();
         };
     }
 
@@ -74,6 +110,7 @@ public partial class OobeWindow : Window
         TrustSignedCheck.IsChecked = c.TrustSignedPublisher;
         IndependentDesktopCheck.IsChecked = c.UseIndependentDesktop;
         BrowserGuardCheck.IsChecked = c.BrowserDownloadGuardEnabled;
+        AutoStartCheck.IsChecked = c.StartWithWindows;
         LiquidGlassCheck.IsChecked = c.LiquidGlassEnabled;
         ShellCheck.IsChecked = ShellIntegration.IsRegistered;
 
@@ -103,9 +140,11 @@ public partial class OobeWindow : Window
     private void UpdateHints()
     {
         var model = ModelCatalog.Models[WgCompat.Clamp(ModelBox.SelectedIndex, 0, ModelCatalog.Models.Count - 1)];
-        ModelHint.Text = $"{model.Description}\n{model.Advice}";
+        ModelHint.Text = model.Description;
+        ModelHint.ToolTip = model.Description + "\n" + model.Advice;
         var strength = ModelCatalog.GetStrength((InferenceStrength)WgCompat.Clamp(StrengthBox.SelectedIndex, 0, 2));
-        StrengthHint.Text = $"{strength.Tagline}：{strength.Description}\n{strength.Advice}";
+        StrengthHint.Text = $"{strength.Tagline}：{strength.Description}";
+        StrengthHint.ToolTip = $"{strength.Tagline}：{strength.Description}\n{strength.Advice}";
     }
 
     private void ModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -133,27 +172,8 @@ public partial class OobeWindow : Window
 
     private void ApplyThemePreview()
     {
-        var dark = ThemeBox.SelectedIndex == 2 ||
-                   (ThemeBox.SelectedIndex == 0 && IsSystemDark());
-        if (dark)
-        {
-            ShellBorder.Background = (Brush)FindResource("GlassBackgroundDark");
-        }
-        else
-        {
-            ShellBorder.Background = (Brush)FindResource("GlassBackground");
-        }
-    }
-
-    private static bool IsSystemDark()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
-        }
-        catch { return false; }
+        // 首次配置固定使用简洁浅色界面，不受系统深色模式影响。
+        ShellBorder.Background = (Brush)FindResource("GlassBackground");
     }
 
     private void RefreshAccountState()
@@ -177,23 +197,111 @@ public partial class OobeWindow : Window
         }
     }
 
-    private void GoTo(int step)
+    private FrameworkElement[] Panels => new FrameworkElement[]
+    {
+        WelcomePanel, ProtectionPanel, EnginePanel, AppearancePanel, SharingPanel, FinishPanel
+    };
+
+    private Border[] StepItems => new[] { StepItem0, StepItem1, StepItem2, StepItem3, StepItem4, StepItem5 };
+    private Border[] StepDots => new[] { StepDot0, StepDot1, StepDot2, StepDot3, StepDot4, StepDot5 };
+    private TextBlock[] StepNums => new[] { StepNum0, StepNum1, StepNum2, StepNum3, StepNum4, StepNum5 };
+    private TextBlock[] StepTitles => new[] { StepTitle0, StepTitle1, StepTitle2, StepTitle3, StepTitle4, StepTitle5 };
+    private TextBlock[] StepSubs => new[] { StepSub0, StepSub1, StepSub2, StepSub3, StepSub4, StepSub5 };
+
+    private void GoTo(int step, bool animate = true)
     {
         _step = WgCompat.Clamp(step, 0, StepCount - 1);
-        var panels = new FrameworkElement[]
-        {
-            WelcomePanel, ProtectionPanel, EnginePanel, AppearancePanel, SharingPanel, FinishPanel
-        };
+        var panels = Panels;
         for (var i = 0; i < panels.Length; i++)
         {
             panels[i].Visibility = i == _step ? Visibility.Visible : Visibility.Collapsed;
         }
-        StepLabel.Text = $"第 {_step + 1} / {StepCount} 步 · {StepNames[_step]}";
+
+        PageTag.Text = PageTags[_step];
+        PageTitle.Text = PageTitles[_step];
+        PageSubtitle.Text = PageSubtitles[_step];
+        StepLabel.Text = $"第 {_step + 1} / {StepCount} 步";
         BackButton.Visibility = _step == 0 ? Visibility.Collapsed : Visibility.Visible;
         CancelButton.Content = _step == 0 ? "退出" : "取消";
         NextButton.Content = _step == StepCount - 1 ? "完成并进入 WindGird" : "下一步";
+        ErrorBanner.Visibility = Visibility.Collapsed;
         ErrorText.Visibility = Visibility.Collapsed;
+        UpdateSidebarState();
         if (_step == StepCount - 1) BuildSummary();
+        UpdateProgress(animate);
+        if (animate) PlayPanelIntro(panels[_step]);
+    }
+
+    private void UpdateSidebarState()
+    {
+        var items = StepItems;
+        var dots = StepDots;
+        var nums = StepNums;
+        var titles = StepTitles;
+        var subs = StepSubs;
+        for (var i = 0; i < StepCount; i++)
+        {
+            var active = i == _step;
+            var done = i < _step;
+            items[i].Background = active ? ActiveItemBrush : TransparentBrush;
+            items[i].BorderBrush = active ? ActiveBorderBrush : TransparentBrush;
+            titles[i].Foreground = active || done ? InkBrush : InkSoftBrush;
+            subs[i].Foreground = active ? AccentTextBrush : InkMutedBrush;
+            if (active)
+            {
+                dots[i].Background = AccentDotBrush;
+                nums[i].Text = (i + 1).ToString();
+                nums[i].Foreground = Brushes.White;
+            }
+            else if (done)
+            {
+                dots[i].Background = DotDoneBrush;
+                nums[i].Text = "✓";
+                nums[i].Foreground = AccentTextBrush;
+            }
+            else
+            {
+                dots[i].Background = DotIdleBrush;
+                nums[i].Text = (i + 1).ToString();
+                nums[i].Foreground = InkMutedBrush;
+            }
+        }
+    }
+
+    private void UpdateProgress(bool animate)
+    {
+        try
+        {
+            var track = ProgressFill.Parent as FrameworkElement;
+            var width = track is not null && track.ActualWidth > 80 ? track.ActualWidth : 690;
+            var target = width * ((_step + 1) / (double)StepCount);
+            if (animate)
+            {
+                var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(360))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                ProgressFill.BeginAnimation(WidthProperty, anim);
+            }
+            else
+            {
+                ProgressFill.Width = target;
+            }
+        }
+        catch { }
+    }
+
+    private void PlayPanelIntro(FrameworkElement panel)
+    {
+        panel.Opacity = 1;
+        panel.RenderTransform = Transform.Identity;
+    }
+
+    private void PlayWindowIntro()
+    {
+        Opacity = 1;
+        ShellBorder.RenderTransformOrigin = new Point(0.5, 0.5);
+        ShellBorder.RenderTransform = Transform.Identity;
     }
 
     private void BuildSummary()
@@ -202,20 +310,20 @@ public partial class OobeWindow : Window
         var strength = ModelCatalog.GetStrength((InferenceStrength)WgCompat.Clamp(StrengthBox.SelectedIndex, 0, 2));
         var provider = CurrentProvider;
         var account = AccountStore.Get(provider);
-        var share = !ConsentCheck.IsChecked == true
+        var share = ConsentCheck.IsChecked != true
             ? "不上传样本（已关闭）"
             : $"允许上传（手动{(AutoUploadCheck.IsChecked == true ? " + 自动" : "")}）→ {OAuthService.ProviderName(provider)} @{account?.Login ?? "(未绑定)"} → {BuiltinOAuthConfig.SampleRepoUrl}";
         SummaryText.Text =
-            $"• 实时防护：{On(RealtimeCheck)}　·　右键菜单：{On(ShellCheck)}　·　浏览器下载阻断：{On(BrowserGuardCheck)}\n" +
-            $"• 发布者签名信任：{On(TrustSignedCheck)}　·　信任区直接放行：{On(SkipTrustedCheck)}\n" +
+            $"• 实时防护：{On(RealtimeCheck)}　·　右键菜单：{On(ShellCheck)}　·　开机自启：{On(AutoStartCheck)}\n" +
+            $"• 浏览器下载阻断：{On(BrowserGuardCheck)}　·　发布者签名信任：{On(TrustSignedCheck)}　·　信任区直接放行：{On(SkipTrustedCheck)}\n" +
             $"• 检测模型：{model.Name}　·　推理强度：{strength.Name}\n" +
             $"• 压缩包扫描：{On(ArchiveCheck)}　·　数据叠加扫描：{On(OverlayCheck)}　·　熵值：{On(EntropyCheck)}　·　沙箱：{On(SandboxCheck)}\n" +
             $"• 恶意阈值：{ThresholdBox.Text}　·　单文件超时：{TimeoutBox.Text} 秒　·　历史保留：{HistoryBox.Text} 条\n" +
-            $"• 主题：{(ThemeBox.SelectedIndex == 1 ? "浅色" : ThemeBox.SelectedIndex == 2 ? "深色" : "跟随系统")}　·　全局液态玻璃：{On(LiquidGlassCheck)}\n" +
+            $"• 主题：{(ThemeBox.SelectedIndex == 1 ? "浅色" : ThemeBox.SelectedIndex == 2 ? "深色" : "跟随系统")}　·　圆角与半透明效果：{On(LiquidGlassCheck)}\n" +
             $"• 样本共享：{share}";
     }
 
-    private static string On(System.Windows.Controls.Primitives.ToggleButton cb) => cb.IsChecked == true ? "开启" : "关闭";
+    private static string On(ToggleButton cb) => cb.IsChecked == true ? "开启" : "关闭";
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
     {
@@ -258,6 +366,7 @@ public partial class OobeWindow : Window
             c.TrustSignedPublisher = TrustSignedCheck.IsChecked == true;
             c.UseIndependentDesktop = IndependentDesktopCheck.IsChecked == true;
             c.BrowserDownloadGuardEnabled = BrowserGuardCheck.IsChecked == true;
+            c.StartWithWindows = AutoStartCheck.IsChecked == true;
             c.LiquidGlassEnabled = LiquidGlassCheck.IsChecked == true;
             c.ModelId = ModelCatalog.Models[WgCompat.Clamp(ModelBox.SelectedIndex, 0, ModelCatalog.Models.Count - 1)].Id;
             c.InferenceStrength = WgCompat.Clamp(StrengthBox.SelectedIndex, 0, 2);
@@ -281,6 +390,15 @@ public partial class OobeWindow : Window
 
             try
             {
+                StartupRegistration.Apply(c.StartWithWindows);
+            }
+            catch (Exception ex)
+            {
+                AuditLog.Write("startup", "oobe-apply", false, ex.Message);
+            }
+
+            try
+            {
                 if (ShellCheck.IsChecked == true && !ShellIntegration.IsRegistered) ShellIntegration.Register();
                 else if (ShellCheck.IsChecked != true && ShellIntegration.IsRegistered) ShellIntegration.Unregister();
             }
@@ -289,7 +407,7 @@ public partial class OobeWindow : Window
                 AuditLog.Write("shell", "oobe", false, ex.Message);
             }
 
-            AuditLog.Write("oobe", "complete", true, $"model={c.ModelId} strength={c.InferenceStrength} share={c.SampleUploadConsent}");
+            AuditLog.Write("oobe", "complete", true, $"model={c.ModelId} strength={c.InferenceStrength} share={c.SampleUploadConsent} autostart={c.StartWithWindows}");
             _completed = true;
             _tcs?.TrySetResult(true);
             Finished?.Invoke(true);
@@ -317,6 +435,7 @@ public partial class OobeWindow : Window
             NextButton.IsEnabled = false;
             BackButton.IsEnabled = false;
             CancelButton.IsEnabled = false;
+            ShellBorder.RenderTransform = Transform.Identity;
             var wa = SystemParameters.WorkArea;
             var targetW = Math.Min(1080, wa.Width - 40);
             var targetH = Math.Min(720, wa.Height - 40);
@@ -333,7 +452,6 @@ public partial class OobeWindow : Window
     private void Animate(DependencyProperty prop, double from, double to, TimeSpan duration)
     {
         var anim = new DoubleAnimationUsingKeyFrames { Duration = new Duration(duration), FillBehavior = FillBehavior.HoldEnd };
-        // 45% 处已经完成约 82% 的放大，形成“先快后慢”的观感
         anim.KeyFrames.Add(new SplineDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         anim.KeyFrames.Add(new SplineDoubleKeyFrame(from + (to - from) * 0.82,
             KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(duration.TotalMilliseconds * 0.42)),
@@ -367,6 +485,11 @@ public partial class OobeWindow : Window
         Close();
     }
 
+    private void MinimizeButton_Click(object sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState == MouseButtonState.Pressed) DragMove();
@@ -376,7 +499,76 @@ public partial class OobeWindow : Window
     private void ShowError(string message)
     {
         ErrorText.Text = message;
+        ErrorBanner.Visibility = Visibility.Visible;
         ErrorText.Visibility = Visibility.Visible;
+    }
+
+    // ================= 配置预设（新增） =================
+
+    private void Preset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy) return;
+        var tag = (sender as Button)?.Tag as string ?? "balanced";
+        switch (tag)
+        {
+            case "hardcore":
+                RealtimeCheck.IsChecked = true;
+                TrustSignedCheck.IsChecked = true;
+                SkipTrustedCheck.IsChecked = false;
+                IndependentDesktopCheck.IsChecked = false;
+                BrowserGuardCheck.IsChecked = true;
+                LiveLogCheck.IsChecked = true;
+                ArchiveCheck.IsChecked = true;
+                OverlayCheck.IsChecked = true;
+                EntropyCheck.IsChecked = true;
+                SandboxCheck.IsChecked = true;
+                Strengths(2);
+                PresetHintText.Text = "已套用「极致防护」：全引擎 + 深度推理 + 浏览器阻断。";
+                break;
+            case "lite":
+                RealtimeCheck.IsChecked = true;
+                TrustSignedCheck.IsChecked = true;
+                SkipTrustedCheck.IsChecked = true;
+                IndependentDesktopCheck.IsChecked = false;
+                BrowserGuardCheck.IsChecked = false;
+                LiveLogCheck.IsChecked = false;
+                ArchiveCheck.IsChecked = true;
+                OverlayCheck.IsChecked = false;
+                EntropyCheck.IsChecked = true;
+                SandboxCheck.IsChecked = false;
+                Strengths(0);
+                PresetHintText.Text = "已套用「轻量」：保留实时防护与基础检测，降低占用。";
+                break;
+            default:
+                RealtimeCheck.IsChecked = true;
+                TrustSignedCheck.IsChecked = true;
+                SkipTrustedCheck.IsChecked = false;
+                IndependentDesktopCheck.IsChecked = false;
+                BrowserGuardCheck.IsChecked = true;
+                LiveLogCheck.IsChecked = true;
+                ArchiveCheck.IsChecked = true;
+                OverlayCheck.IsChecked = true;
+                EntropyCheck.IsChecked = true;
+                SandboxCheck.IsChecked = true;
+                Strengths(1);
+                PresetHintText.Text = "已套用「均衡推荐」：兼顾检出率、速度与占用。";
+                break;
+        }
+    }
+
+    private void Strengths(int index)
+    {
+        var modelIdx = WgCompat.Clamp(ModelCatalog.IndexOf("v3.2"), 0, ModelCatalog.Models.Count - 1);
+        if (ModelBox.SelectedIndex != modelIdx)
+        {
+            _loading = true;
+            ModelBox.SelectedIndex = modelIdx;
+            _loading = false;
+            UpdateHints();
+        }
+        StrengthBox.SelectedIndex = WgCompat.Clamp(index, 0, 2);
+        ThresholdBox.Text = ModelCatalog.Models[modelIdx].DefaultThreshold.ToString("0.######");
+        UpdateHints();
     }
 
     // ================= 一键浏览器 OAuth =================
