@@ -1,0 +1,19 @@
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 大文件，绝对不入库 (你的要求)
+*.pkl
+*.zip
+malware_samples/
+dataset_*.csv
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+
+# 排除模型和引擎代码（它们属于 WindGridModel 仓库）
+*.pth
+*.npz
+local_scanner*.py
+quantize_v3.py
