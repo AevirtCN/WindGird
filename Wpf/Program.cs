@@ -23,8 +23,9 @@ public static class Program
             if (args.Contains("--toast-file")) return RunToast(args);
             return 2;
         }
-        catch
+        catch (Exception ex)
         {
+            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "windgird-wpf-error.log"), ex.ToString()); } catch { }
             return 3;
         }
     }
