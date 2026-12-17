@@ -429,6 +429,10 @@
                                   OnContent="已开启：64 线程预取到沙箱预检，恶意时取消下载并弹窗"
                                   OffContent="已关闭：不监控浏览器下载"
                                   IsOn="{x:Bind ViewModel.BrowserGuardEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch Header="开机自动启动 WindGird"
+                                  OnContent="已开启：登录 Windows 后自动在后台启动防护"
+                                  OffContent="已关闭：需要手动启动"
+                                  IsOn="{x:Bind ViewModel.StartWithWindows, Mode=TwoWay}" />
 
                     <TextBlock Text="主题与结论配色在启动时读取，修改后需要重启应用才能完全生效。"
                                FontSize="11"
@@ -478,7 +482,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.1.0 Beta 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.1.5 Beta 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
