@@ -44,6 +44,23 @@ if ($exeSize -gt 5MB) {
           "`n  dotnet publish Installer\WindGird.Setup.csproj -c Release -r win-x64 --self-contained true -o dist\setup-nopayload"
 }
 
+# WinUI 3 首次 clean publish 偶尔会漏掉主程序集 WindGirdSetup.dll（只有 exe/deps/runtimeconfig），
+# 这样单文件安装包解包后启动安装向导会直接 0x8000809A 闪退。这里强制校验并在可能时从构建输出补齐。
+$requiredSetupFiles = @('WindGirdSetup.exe', 'WindGirdSetup.dll', 'WindGirdSetup.deps.json', 'WindGirdSetup.runtimeconfig.json', 'resources.pri')
+$buildOut = Join-Path $root 'Installer\bin\Release\net8.0-windows10.0.19041.0\win-x64'
+foreach ($name in $requiredSetupFiles) {
+    $target = Join-Path $setupSrc $name
+    if (Test-Path $target) { continue }
+    $fallback = Join-Path $buildOut $name
+    if (Test-Path $fallback) {
+        Copy-Item $fallback $target -Force
+        Write-Host ("[补全] setup-nopayload 缺少 {0}，已从构建输出复制" -f $name) -ForegroundColor Yellow
+    }
+    else {
+        throw "setup-nopayload 缺少关键文件：$name（请重新 publish Installer\WindGird.Setup.csproj 后再组装）"
+    }
+}
+
 Write-Host '[1/3] 清空输出目录' -ForegroundColor Cyan
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Path $Out -Force | Out-Null
