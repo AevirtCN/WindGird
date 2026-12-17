@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>WindGirdPlusSetup</AssemblyName>
     <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
@@ -13,19 +13,15 @@
     <AssemblyTitle>WindGird Plus 安装程序</AssemblyTitle>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
-
-    <!-- 单文件：运行时、WinForms、内嵌载荷全部塞进一个 exe -->
-    <SelfContained>true</SelfContained>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
 
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,6 +31,11 @@
     <EmbeddedResource Include="..\Assets\WindGird-64.png" LogicalName="boot.logo.png" />
     <!-- 真正的安装器目录（含 .NET 运行时与主程序载荷），由 build 脚本预先压好 -->
     <EmbeddedResource Include="..\..\dist\setup-payload.7z" LogicalName="boot.setup.7z" Condition="Exists('..\..\dist\setup-payload.7z')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
   </ItemGroup>
 
 </Project>

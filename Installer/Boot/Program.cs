@@ -19,7 +19,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        ApplicationConfiguration.Initialize();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
 
         // 给打包脚本 / 排查用：只校验内嵌载荷完好，不解包、不启动安装器
         if (args.Any(a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase)))
@@ -230,7 +231,7 @@ internal sealed class BootForm : Form
             g.FillPath(trackBrush, track);
         }
 
-        var fillW = (int)Math.Round(barW * Math.Clamp(_shown, 0, 1));
+        var fillW = (int)Math.Round(barW * Clamp(_shown, 0, 1));
         if (fillW > barH)
         {
             var fillRect = new Rectangle(barX, barY, fillW, barH);
@@ -276,7 +277,7 @@ internal sealed class BootForm : Form
         Post(() =>
         {
             _status = status;
-            _progress = Math.Clamp(progress, 0, 1);
+            _progress = Clamp(progress, 0, 1);
             if (detail is not null)
             {
                 _detail = detail;
@@ -410,6 +411,11 @@ internal sealed class BootForm : Form
         {
             // 目录可能被占用，忽略即可
         }
+    }
+
+    private static double Clamp(double value, double min, double max)
+    {
+        return value < min ? min : (value > max ? max : value);
     }
 
     protected override void Dispose(bool disposing)
