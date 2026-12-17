@@ -9,10 +9,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 程序图标（EXE 资源 + 任务栏/标题栏） -->
     <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
-    <InformationalVersion>1.1.0 Beta 公测版</InformationalVersion>
+    <Version>1.1.5</Version>
+    <AssemblyVersion>1.1.5.0</AssemblyVersion>
+    <FileVersion>1.1.5.0</FileVersion>
+    <InformationalVersion>1.1.5 Beta 公测版</InformationalVersion>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
 
@@ -94,9 +94,10 @@
 
   <Target Name="CopyWpfHostToBuild" AfterTargets="Build">
     <PropertyGroup>
-      <WpfHostDir Condition="Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64</WpfHostDir>
-      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48</WpfHostDir>
-      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64</WpfHostDir>
       <WpfHostDir Condition="'$(WpfHostDir)'==''">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48</WpfHostDir>
     </PropertyGroup>
     <ItemGroup>
@@ -107,9 +108,10 @@
 
   <Target Name="CopyWpfHostToPublish" AfterTargets="Publish">
     <PropertyGroup>
-      <WpfHostDir Condition="Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64</WpfHostDir>
-      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48</WpfHostDir>
-      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Platform)\$(Configuration)\net48\win-x64</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48</WpfHostDir>
+      <WpfHostDir Condition="'$(WpfHostDir)'=='' and Exists('$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64\WindGird.Wpf.exe')">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48\win-x64</WpfHostDir>
       <WpfHostDir Condition="'$(WpfHostDir)'==''">$(MSBuildProjectDirectory)\Wpf\bin\$(Configuration)\net48</WpfHostDir>
     </PropertyGroup>
     <ItemGroup>
