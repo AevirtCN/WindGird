@@ -74,6 +74,9 @@ public sealed class AppSettingsData
     /// <summary>浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）。</summary>
     public bool BrowserDownloadGuardEnabled { get; set; } = true;
 
+    /// <summary>V1.1.5：开机自动启动 WindGird（当前用户 Run 项，无需管理员）。</summary>
+    public bool StartWithWindows { get; set; } = true;
+
     // ================= 首次启动引导（OOBE）与样本共享 =================
 
     /// <summary>是否已经完成首次启动引导。未完成时启动会先打开 OOBE。</summary>
