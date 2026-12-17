@@ -117,6 +117,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool browserGuardEnabled = true;
 
+    [ObservableProperty]
+    private bool startWithWindows = true;
+
     private bool _loading;
 
     public IReadOnlyList<string> ModelNames { get; } = ModelCatalog.Models.Select(m => m.Name).ToList();
@@ -264,6 +267,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             SampleMaxSizeMb = c.SampleMaxSizeMb;
             LiquidGlassEnabled = c.LiquidGlassEnabled;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
+            StartWithWindows = c.StartWithWindows;
         }
         finally
         {
@@ -389,6 +393,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.SampleMaxSizeMb = (int)Math.Round(double.IsNaN(SampleMaxSizeMb) ? 24 : SampleMaxSizeMb);
         c.LiquidGlassEnabled = LiquidGlassEnabled;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
+        c.StartWithWindows = StartWithWindows;
         c.Theme = ThemeIndex switch
         {
             1 => "Light",
@@ -411,6 +416,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 浏览器下载防护即时启停
         if (c.BrowserDownloadGuardEnabled) Services.Browser.BrowserDownloadGuard.Instance.Start();
         else Services.Browser.BrowserDownloadGuard.Instance.Stop();
+
+        try { StartupRegistration.Apply(c.StartWithWindows); }
+        catch (Exception ex) { ShowStatus($"开机自启设置失败：{ex.Message}", true); }
+
         RefreshModelInfo();
         OnPropertyChanged(nameof(GateModeText));
 
