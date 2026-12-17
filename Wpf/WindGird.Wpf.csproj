@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>WindGird.Wpf</AssemblyName>
     <RootNamespace>WindGird.Wpf</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.5</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
@@ -36,6 +36,7 @@
   <ItemGroup>
     <Compile Include="..\Services\NetFxCompat.cs" Link="Shared\NetFxCompat.cs" />
     <Compile Include="..\Services\AppSettings.cs" Link="Shared\AppSettings.cs" />
+    <Compile Include="..\Services\StartupRegistration.cs" Link="Shared\StartupRegistration.cs" />
     <Compile Include="..\Services\AuditLog.cs" Link="Shared\AuditLog.cs" />
     <Compile Include="..\Services\ShellIntegration.cs" Link="Shared\ShellIntegration.cs" />
     <Compile Include="..\Services\Security\AuthenticodeTrust.cs" Link="Shared\AuthenticodeTrust.cs" />
