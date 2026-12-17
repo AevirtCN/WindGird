@@ -1,268 +1,582 @@
 <Window x:Class="WindGird.Wpf.OobeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WindGird Plus 首次配置" Width="940" Height="720" MinWidth="860" MinHeight="640"
+        Title="WindGird Plus 首次配置" Width="1140" Height="800" MinWidth="1000" MinHeight="700"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI">
+        WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/Glass.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="WinButton" TargetType="Button" BasedOn="{StaticResource GhostGlassButton}">
+                <Setter Property="Width" Value="34" />
+                <Setter Property="Height" Value="30" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="6,0,0,0" />
+                <Setter Property="FontSize" Value="12" />
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
-    <Grid Margin="14">
-        <Border x:Name="ShellBorder" CornerRadius="20" Background="{StaticResource GlassBackground}"
-                BorderBrush="{StaticResource GlassEdge}" BorderThickness="1.2">
+
+    <Grid Margin="12">
+        <Border x:Name="ShellBorder" CornerRadius="14" Background="{StaticResource GlassBackground}"
+                BorderBrush="#D6DEE9" BorderThickness="1">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.28" Color="#14283D" />
+                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.18" Color="#111827" />
             </Border.Effect>
+
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="244" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-                <!-- 自定义 WPF 窗口边缘：可拖动标题栏 + 液态玻璃关闭按钮 -->
-                <Grid Grid.Row="0" Height="62" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Width="40" Height="40" CornerRadius="13" Margin="24,0,12,0"
-                            Background="{StaticResource AccentGlass}">
-                        <TextBlock Text="W" Foreground="White" FontSize="20" FontWeight="Bold"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="WindGird Plus 首次配置" Style="{StaticResource GlassTitle}" FontSize="19" />
-                        <TextBlock Text="全方面配置防护、引擎、外观与样本共享；之后随时可以在设置里修改。"
-                                   Style="{StaticResource HintText}" Margin="0,2,0,0" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,10,14,0">
-                        <TextBlock x:Name="StepLabel" VerticalAlignment="Center" Foreground="{StaticResource InkMuted}"
-                                   FontSize="12" Margin="0,0,14,0" />
-                        <Button Content="✕" Click="CloseButton_Click" Width="32" Height="32" FontSize="13"
-                                Style="{StaticResource GhostGlassButton}" Padding="0" ToolTip="关闭" />
-                    </StackPanel>
-                </Grid>
+                <!-- 左侧步骤栏 -->
+                <Border Grid.Column="0" Background="{StaticResource SidebarBackground}" CornerRadius="13,0,0,13"
+                        BorderBrush="#E5E9F0" BorderThickness="0,0,1,0">
+                    <Grid Margin="20,24,16,20">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                <ScrollViewer Grid.Row="1" Padding="28,4,28,12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Grid>
-                        <!-- 0 欢迎与条款 -->
-                        <StackPanel x:Name="WelcomePanel">
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="欢迎使用 WindGird Plus 1.1" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Style="{StaticResource BodyText}" Margin="0,8,0,0"
-                                               Text="WindGird 是一款完全在本机运行的安全扫描工具：PE 特征模型 + 压缩包 / 数据叠加 / 熵值 / 沙箱复核；V1.1 起界面采用 WinUI 3 + WPF 混合渲染，全局液态玻璃，支持浏览器下载提前检测与阻断。" />
-                                    <TextBlock Style="{StaticResource BodyText}" Margin="0,6,0,0"
-                                               Text="首次启动需要确认使用条款，并按你的习惯完成防护、检测引擎、外观与样本共享配置。" />
-                                </StackPanel>
+                        <!-- 品牌 -->
+                        <StackPanel Grid.Row="0" Orientation="Horizontal">
+                            <Border Width="38" Height="38" CornerRadius="9" Background="{StaticResource AccentGlass}">
+                                <Viewbox Width="20" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Canvas Width="24" Height="26">
+                                        <Path Data="M12,1.5 L21,5.2 V12.2 C21,17.6 17.2,21.8 12,23.8 C6.8,21.8 3,17.6 3,12.2 V5.2 Z"
+                                              Fill="#26FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.8" StrokeLineJoin="Round" />
+                                        <Path Data="M8.2,12.6 L11,15.4 L16,9.6" Stroke="#FFFFFF" StrokeThickness="2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                    </Canvas>
+                                </Viewbox>
                             </Border>
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="使用条款与隐私说明" Style="{StaticResource SectionTitle}" />
-                                    <Border Background="#66FFFFFF" CornerRadius="10" Padding="12" Margin="0,10,0,0" BorderBrush="#88FFFFFF" BorderThickness="1">
-                                        <ScrollViewer MaxHeight="215" VerticalScrollBarVisibility="Auto">
-                                            <TextBlock Style="{StaticResource BodyText}" FontSize="12"
-                                                       Text="1. 本软件按现状提供，扫描结果是模型推断，不构成绝对的安全保证。&#x0a;&#x0a;2. 默认情况下，扫描、检测报告与历史记录只保存在本机 %LOCALAPPDATA%\WindGird，不会上传到任何服务器。&#x0a;&#x0a;3. 只有当你明确同意上传样本并绑定 GitHub 或 Gitee 账户后，客户端才会把选中的病毒样本原样提交到固定样本库仓库 AevirtCN/WindGird-Features，并创建 Pull Request；样本会公开可见。&#x0a;&#x0a;4. 隔离区使用 AES-256-GCM 加密；OAuth 访问令牌使用 Windows DPAPI 加密保存在本机，仅用于 fork 仓库、提交样本和创建 Pull Request。&#x0a;&#x0a;5. 浏览器下载防护会在本机自动获取浏览器下载链接，使用 64 线程预取到沙箱做提前检测；确认恶意时阻断并取消浏览器下载、右下角 WPF 弹窗提醒。&#x0a;&#x0a;6. 你可以拒绝上传、解绑账户，或随时在设置里清除本机数据与隔离区条目。" />
-                                        </ScrollViewer>
+                            <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="WindGird Plus" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                <TextBlock Text="首次配置 · V1.1.5" FontSize="10.5" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 步骤 -->
+                        <StackPanel Grid.Row="1" Margin="0,26,0,0">
+                            <Border x:Name="StepItem0" Height="50" CornerRadius="8" Margin="0,0,0,4" Padding="9,0" BorderThickness="1" BorderBrush="Transparent">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="StepDot0" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Center" Background="#E8ECF3">
+                                        <TextBlock x:Name="StepNum0" Text="1" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource InkMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
-                                    <CheckBox x:Name="TermsCheck" Content="我已阅读并同意上述使用条款与隐私说明" Margin="0,12,0,0" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- 1 防护与系统集成 -->
-                        <StackPanel x:Name="ProtectionPanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="文件系统实时防护" Style="{StaticResource SectionTitle}" />
-                                    <CheckBox x:Name="RealtimeCheck" Content="开启实时防护（监控桌面 / 下载 / 文档 / 临时目录 / 启动项）" Margin="0,10,0,0" />
-                                    <TextBlock Style="{StaticResource HintText}" Margin="0,6,0,0"
-                                               Text="使用 ReadDirectoryChangesW 监听用户热目录，命中阈值会自动加密移入隔离区；命中时右下角弹出 WPF 液态玻璃提示。" />
-                                    <CheckBox x:Name="TrustSignedCheck" Content="信任 Microsoft 与本项目钉死证书签名的文件（跳过模型）" Margin="0,12,0,0" />
-                                    <CheckBox x:Name="SkipTrustedCheck" Content="信任区文件直接放行（跳过推理）" Margin="0,8,0,0" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="系统集成" Style="{StaticResource SectionTitle}" />
-                                    <CheckBox x:Name="ShellCheck" Content="把“用 WindGird 扫描”加入资源管理器右键菜单" Margin="0,10,0,0" />
-                                    <CheckBox x:Name="IndependentDesktopCheck" Content="危险操作验证使用独立内核桌面（实验，默认关闭）" Margin="0,8,0,0" />
-                                    <CheckBox x:Name="BrowserGuardCheck" Content="开启浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）" Margin="0,8,0,0" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- 2 检测引擎 -->
-                        <StackPanel x:Name="EnginePanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="本地检测模型与推理强度" Style="{StaticResource SectionTitle}" />
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="检测模型" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="ModelBox" Grid.Column="1" SelectionChanged="ModelBox_SelectionChanged" />
-                                    </Grid>
-                                    <TextBlock x:Name="ModelHint" Style="{StaticResource HintText}" Margin="0,6,0,0" />
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="推理强度" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="StrengthBox" Grid.Column="1" SelectionChanged="StrengthBox_SelectionChanged" />
-                                    </Grid>
-                                    <TextBlock x:Name="StrengthHint" Style="{StaticResource HintText}" Margin="0,6,0,0" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="深度检测与日志" Style="{StaticResource SectionTitle}" />
-                                    <UniformGrid Columns="2" Margin="0,8,0,0">
-                                        <CheckBox x:Name="LiveLogCheck" Content="实时推理日志" Margin="0,4" />
-                                        <CheckBox x:Name="ArchiveCheck" Content="压缩包扫描（内嵌 7-Zip）" Margin="0,4" />
-                                        <CheckBox x:Name="OverlayCheck" Content="数据叠加扫描" Margin="0,4" />
-                                        <CheckBox x:Name="EntropyCheck" Content="熵值检测" Margin="0,4" />
-                                        <CheckBox x:Name="SandboxCheck" Content="沙箱检测（强化防逃逸）" Margin="0,4" />
-                                    </UniformGrid>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="扫描、判定与历史" Style="{StaticResource SectionTitle}" />
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="12" />
-                                            <ColumnDefinition Width="*" /><ColumnDefinition Width="12" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0">
-                                            <TextBlock Text="恶意判定阈值" Style="{StaticResource HintText}" />
-                                            <TextBox x:Name="ThresholdBox" Margin="0,4,0,0" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2">
-                                            <TextBlock Text="单文件超时（秒）" Style="{StaticResource HintText}" />
-                                            <TextBox x:Name="TimeoutBox" Margin="0,4,0,0" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="4">
-                                            <TextBlock Text="历史最多保留条数" Style="{StaticResource HintText}" />
-                                            <TextBox x:Name="HistoryBox" Margin="0,4,0,0" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
-                                               Text="模型输出恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2 在真实系统 PE 上误报 0.25% 的推荐工作点。" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- 3 外观与体验 -->
-                        <StackPanel x:Name="AppearancePanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="外观与全局液态玻璃" Style="{StaticResource SectionTitle}" />
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="主题" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="ThemeBox" Grid.Column="1" SelectionChanged="ThemeBox_SelectionChanged">
-                                            <ComboBoxItem Content="跟随系统" />
-                                            <ComboBoxItem Content="浅色" />
-                                            <ComboBoxItem Content="深色" />
-                                        </ComboBox>
-                                    </Grid>
-                                    <CheckBox x:Name="LiquidGlassCheck" Content="启用全局液态玻璃（WPF 弹窗 / OOBE / 主界面 Acrylic 背景）" Margin="0,12,0,0" />
-                                    <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
-                                               Text="V1.1 使用 WPF 绘制右下角拦截/扫描提示、OOBE 与自定义窗口边缘；OOBE 完成时窗口会以先快后慢的关键帧补间放大切换到主界面概览。" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-
-                        <!-- 4 样本共享与账户 -->
-                        <StackPanel x:Name="SharingPanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="病毒样本共享" Style="{StaticResource SectionTitle}" />
-                                    <CheckBox x:Name="ConsentCheck" Content="同意上传病毒样本到公开样本库" Margin="0,10,0,0" />
-                                    <CheckBox x:Name="AutoUploadCheck" Content="扫描发现样本时自动上传（fork → 分支 → 提交 → 提 PR）" Margin="0,8,0,0" />
-                                    <Border Background="#55FFFFFF" CornerRadius="10" Padding="12" Margin="0,10,0,0" BorderBrush="#88FFFFFF" BorderThickness="1">
-                                        <StackPanel>
-                                            <TextBlock Text="固定目标仓库（无需填写）" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
-                                            <TextBlock x:Name="RepoLinkText" Style="{StaticResource BodyText}" Foreground="#2B6CF6" Margin="0,4,0,0" />
-                                            <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
-                                                       Text="流程：检查是否已有 SHA-256 → 在你的账户下 fork 官方仓库 → 新建 samples/ 分支 → 提交样本与 meta.json → 向官方仓库提 Pull Request。" />
-                                        </StackPanel>
-                                    </Border>
-                                    <Grid Margin="0,12,0,0">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="优先平台" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="ProviderBox" Grid.Column="1" SelectionChanged="ProviderBox_SelectionChanged">
-                                            <ComboBoxItem Content="GitHub" />
-                                            <ComboBoxItem Content="Gitee" />
-                                        </ComboBox>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="账户绑定（一键浏览器 OAuth）" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock x:Name="AccountStatusText" Style="{StaticResource BodyText}" Margin="0,8,0,0"
-                                               Text="尚未绑定账户" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                        <Button x:Name="OAuthButton" Content="一键浏览器授权" Click="OAuthButton_Click"
-                                                Style="{StaticResource GlassButton}" />
-                                        <Button x:Name="UnbindButton" Content="解绑" Click="UnbindButton_Click"
-                                                Style="{StaticResource GhostGlassButton}" Margin="10,0,0,0" IsEnabled="False" />
-                                        <Button x:Name="PatToggleButton" Content="使用访问令牌" Click="PatToggleButton_Click"
-                                                Style="{StaticResource GhostGlassButton}" Margin="10,0,0,0" />
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StepTitle0" Text="欢迎与许可" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                        <TextBlock x:Name="StepSub0" Text="条款与隐私说明" FontSize="10" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
                                     </StackPanel>
-                                    <StackPanel x:Name="PatPanel" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
-                                        <PasswordBox x:Name="TokenBox" Width="360" Height="32" Padding="8,4" />
-                                        <Button Content="验证并绑定" Click="PatButton_Click" Style="{StaticResource GlassButton}" Margin="8,0,0,0" />
+                                </Grid>
+                            </Border>
+                            <Border x:Name="StepItem1" Height="50" CornerRadius="8" Margin="0,0,0,4" Padding="9,0" BorderThickness="1" BorderBrush="Transparent">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="StepDot1" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Center" Background="#E8ECF3">
+                                        <TextBlock x:Name="StepNum1" Text="2" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource InkMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StepTitle1" Text="防护与集成" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                        <TextBlock x:Name="StepSub1" Text="实时防护 · 浏览器 · 自启" FontSize="10" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
                                     </StackPanel>
-                                    <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
-                                               Text="点击授权会直接用系统浏览器打开 GitHub / Gitee 授权页，不需要你填写 Client ID、Secret 或仓库所有者。凭据仅用 DPAPI 加密保存在本机。" />
-                                </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="StepItem2" Height="50" CornerRadius="8" Margin="0,0,0,4" Padding="9,0" BorderThickness="1" BorderBrush="Transparent">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="StepDot2" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Center" Background="#E8ECF3">
+                                        <TextBlock x:Name="StepNum2" Text="3" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource InkMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StepTitle2" Text="检测引擎" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                        <TextBlock x:Name="StepSub2" Text="模型 · 推理强度 · 深度检测" FontSize="10" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="StepItem3" Height="50" CornerRadius="8" Margin="0,0,0,4" Padding="9,0" BorderThickness="1" BorderBrush="Transparent">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="StepDot3" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Center" Background="#E8ECF3">
+                                        <TextBlock x:Name="StepNum3" Text="4" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource InkMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StepTitle3" Text="外观与体验" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                        <TextBlock x:Name="StepSub3" Text="主题 · 窗口效果" FontSize="10" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="StepItem4" Height="50" CornerRadius="8" Margin="0,0,0,4" Padding="9,0" BorderThickness="1" BorderBrush="Transparent">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="StepDot4" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Center" Background="#E8ECF3">
+                                        <TextBlock x:Name="StepNum4" Text="5" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource InkMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StepTitle4" Text="共享与账户" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                        <TextBlock x:Name="StepSub4" Text="样本共享 · 账户绑定" FontSize="10" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="StepItem5" Height="50" CornerRadius="8" Margin="0,0,0,4" Padding="9,0" BorderThickness="1" BorderBrush="Transparent">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="StepDot5" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Center" Background="#E8ECF3">
+                                        <TextBlock x:Name="StepNum5" Text="6" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource InkMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StepTitle5" Text="完成" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                        <TextBlock x:Name="StepSub5" Text="确认配置并进入主界面" FontSize="10" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
                             </Border>
                         </StackPanel>
 
-                        <!-- 5 完成摘要 -->
-                        <StackPanel x:Name="FinishPanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource GlassCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="配置完成" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="下面是你刚刚选择的配置，点“完成并进入 WindGird”后生效。" Style="{StaticResource HintText}" Margin="0,4,0,10" />
-                                    <Border Background="#66FFFFFF" CornerRadius="10" Padding="14" BorderBrush="#88FFFFFF" BorderThickness="1">
-                                        <TextBlock x:Name="SummaryText" Style="{StaticResource BodyText}" FontSize="12.5" />
-                                    </Border>
-                                </StackPanel>
-                            </Border>
+                        <!-- 底部说明 -->
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="2,0,0,0">
+                            <Border Width="7" Height="7" CornerRadius="4" Background="#22A06B" VerticalAlignment="Center" />
+                            <TextBlock Text="离线可用 · 配置仅保存在本机" FontSize="10.2" Foreground="{StaticResource InkMuted}"
+                                       VerticalAlignment="Center" Margin="7,0,0,0" />
                         </StackPanel>
                     </Grid>
-                </ScrollViewer>
-
-                <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="#66FFFFFF" Padding="26,14,26,18">
-                    <StackPanel>
-                        <TextBlock x:Name="ErrorText" Foreground="#C82E2E" FontSize="12" TextWrapping="Wrap"
-                                   Visibility="Collapsed" Margin="0,0,0,8" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" VerticalAlignment="Center" Style="{StaticResource HintText}"
-                                       Text="所有设置保存在本机，之后都能在“设置”里修改。" />
-                            <Button x:Name="CancelButton" Grid.Column="1" Content="退出" Click="CancelButton_Click"
-                                    Style="{StaticResource GhostGlassButton}" />
-                            <Button x:Name="BackButton" Grid.Column="2" Content="上一步" Click="BackButton_Click"
-                                    Style="{StaticResource GhostGlassButton}" Margin="8,0,0,0" />
-                            <Button x:Name="NextButton" Grid.Column="3" Content="下一步" Click="NextButton_Click"
-                                    Style="{StaticResource GlassButton}" MinWidth="132" Margin="8,0,0,0" />
-                        </Grid>
-                    </StackPanel>
                 </Border>
+
+                <!-- 右侧主区域 -->
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="50" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 顶部拖动栏 -->
+                    <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock x:Name="StepLabel" VerticalAlignment="Center" Foreground="{StaticResource InkMuted}"
+                                       FontSize="11.5" Margin="0,0,12,0" />
+                            <Button Content="—" Click="MinimizeButton_Click" Style="{StaticResource WinButton}" ToolTip="最小化" />
+                            <Button Content="✕" Click="CloseButton_Click" Style="{StaticResource WinButton}" ToolTip="关闭" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 内容 -->
+                    <ScrollViewer x:Name="ContentScroll" Grid.Row="1" Padding="28,0,28,4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <Grid MinHeight="{Binding ViewportHeight, ElementName=ContentScroll}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <!-- 页面标题 -->
+                            <StackPanel Grid.Row="0" Margin="2,0,0,14">
+                                <TextBlock x:Name="PageTag" Text="欢迎" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{StaticResource AccentText}" />
+                                <TextBlock x:Name="PageTitle" Text="欢迎使用 WindGird Plus" FontSize="23" FontWeight="SemiBold"
+                                           Foreground="{StaticResource Ink}" Margin="0,4,0,0" />
+                                <TextBlock x:Name="PageSubtitle" Text="完成以下设置后即可开始使用，之后可以随时在设置中修改。"
+                                           FontSize="12.5" Foreground="{StaticResource InkSoft}" Margin="0,4,0,0" />
+                                <Border Height="3" CornerRadius="1.5" Background="#E8EDF5" Margin="0,10,0,0">
+                                    <Border x:Name="ProgressFill" Width="88" Height="3" CornerRadius="1.5" HorizontalAlignment="Left"
+                                            Background="{StaticResource AccentGlass}" />
+                                </Border>
+                            </StackPanel>
+
+                            <Grid Grid.Row="1">
+                                <!-- 0 欢迎与条款 -->
+                                <StackPanel x:Name="WelcomePanel" VerticalAlignment="Center">
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="16">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="40" Height="40" CornerRadius="9" Background="#EAF2FF" VerticalAlignment="Top">
+                                                <Viewbox Width="19" Height="21" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Canvas Width="24" Height="26">
+                                                        <Path Data="M12,1.5 L21,5.2 V12.2 C21,17.6 17.2,21.8 12,23.8 C6.8,21.8 3,17.6 3,12.2 V5.2 Z"
+                                                              Fill="#EAF2FF" Stroke="#2563EB" StrokeThickness="1.8" StrokeLineJoin="Round" />
+                                                        <Path Data="M8.2,12.6 L11,15.4 L16,9.6" Stroke="#2563EB" StrokeThickness="2"
+                                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                                    </Canvas>
+                                                </Viewbox>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="13,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="本地恶意软件扫描与实时防护" FontSize="14.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                                <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" FontSize="12" Margin="0,3,0,0"
+                                                           Text="检测模型、深度扫描与隔离区都在本机运行；扫描记录和隔离文件默认只保存在这台电脑。" />
+                                                <TextBlock Text="本地模型 · 浏览器下载预检 · 样本共享（可选）" FontSize="10.8"
+                                                           Foreground="{StaticResource InkMuted}" Margin="0,6,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="18">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="使用条款与隐私说明" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Grid.Column="1" Text="上传样本前需你明确同意" FontSize="10.5"
+                                                           Foreground="{StaticResource InkMuted}" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <Border Background="#F8FAFC" BorderBrush="#E5E9F0" BorderThickness="1"
+                                                    CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
+                                                <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto">
+                                                    <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" FontSize="12" LineHeight="20"
+                                                               Text="1. 本软件按现状提供，扫描结果为模型推断，不构成绝对的安全保证。&#x0a;2. 默认不上传任何文件：扫描记录、检测报告与隔离区都只保存在本机 %LOCALAPPDATA%\WindGird。&#x0a;3. 只有你明确同意并绑定 GitHub 或 Gitee 账户后，选中的样本才会公开提交到固定样本库 AevirtCN/WindGird-Features 并创建 Pull Request。&#x0a;4. 隔离区使用 AES-256-GCM 加密；OAuth 令牌使用 Windows DPAPI 加密保存在本机，仅用于 fork 仓库、提交样本和创建 Pull Request。&#x0a;5. 浏览器下载防护会在本机获取下载链接，使用 64 线程预取到沙箱提前检测；确认恶意时阻断并取消下载，同时弹出右下角提示。&#x0a;6. 你可以拒绝上传、随时解绑账户，或在设置中清除本机数据与隔离区条目。" />
+                                                </ScrollViewer>
+                                            </Border>
+                                            <CheckBox x:Name="TermsCheck" Style="{StaticResource GlassCheckBox}" Margin="0,12,0,0"
+                                                      Content="我已阅读并同意上述使用条款与隐私说明" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- 1 防护与系统集成 -->
+                                <StackPanel x:Name="ProtectionPanel" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="14,12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="配置预设" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="PresetHintText" Grid.Column="1" Style="{StaticResource HintText}"
+                                                       Text="一键套用常用组合，之后仍可逐项调整。" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                <Button Content="均衡推荐" Tag="balanced" Click="Preset_Click" Style="{StaticResource GhostGlassButton}" Padding="12,5" FontSize="11.5" />
+                                                <Button Content="极致防护" Tag="hardcore" Click="Preset_Click" Style="{StaticResource GhostGlassButton}" Padding="12,5" FontSize="11.5" Margin="6,0,0,0" />
+                                                <Button Content="轻量" Tag="lite" Click="Preset_Click" Style="{StaticResource GhostGlassButton}" Padding="12,5" FontSize="11.5" Margin="6,0,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Grid.Column="0" Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                            <StackPanel>
+                                                <TextBlock Text="实时防护" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,5,0,10"
+                                                           Text="监听用户目录，文件落地即检测，命中后加密移入隔离区。" />
+                                                <Border Height="1" Background="#E8EDF5" Margin="0,0,0,10" />
+                                                <CheckBox x:Name="RealtimeCheck" Style="{StaticResource GlassSwitch}" Content="开启文件系统实时防护" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="53,4,0,0"
+                                                           Text="监控桌面 / 下载 / 文档 / 临时目录 / 启动项。" />
+                                                <CheckBox x:Name="TrustSignedCheck" Style="{StaticResource GlassSwitch}" Content="信任 Microsoft 与本项目签名" Margin="0,12,0,0" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="53,4,0,0"
+                                                           Text="仅放行微软签名和本项目证书签名的文件。" />
+                                                <CheckBox x:Name="SkipTrustedCheck" Style="{StaticResource GlassSwitch}" Content="信任区文件直接放行" Margin="0,12,0,0" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="53,4,0,0"
+                                                           Text="跳过模型推理，速度更快。" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Grid.Column="2" Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                            <StackPanel>
+                                                <TextBlock Text="系统集成" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,5,0,10"
+                                                           Text="按需开启，部分功能会按系统版本自动降级。" />
+                                                <Border Height="1" Background="#E8EDF5" Margin="0,0,0,10" />
+                                                <CheckBox x:Name="BrowserGuardCheck" Style="{StaticResource GlassSwitch}" Content="浏览器下载提前检测与阻断" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="53,4,0,0"
+                                                           Text="Edge / Chrome / Firefox，64 线程预取到沙箱预检。" />
+                                                <CheckBox x:Name="ShellCheck" Style="{StaticResource GlassSwitch}" Content="加入资源管理器右键菜单" Margin="0,10,0,0" />
+                                                <CheckBox x:Name="AutoStartCheck" Style="{StaticResource GlassSwitch}" Content="开机自动启动 WindGird" Margin="0,10,0,0" />
+                                                <CheckBox x:Name="IndependentDesktopCheck" Style="{StaticResource GlassSwitch}" Content="独立内核桌面验证（实验）" Margin="0,10,0,0" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="53,4,0,0"
+                                                           Text="隔离更强，但远程软件可能看不到画面，默认关闭。" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 2 检测引擎 -->
+                                <StackPanel x:Name="EnginePanel" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Grid.Column="0" Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                            <StackPanel>
+                                                <TextBlock Text="检测模型与推理强度" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,5,0,10"
+                                                           Text="本地推理，不上传文件内容。" />
+                                                <TextBlock Text="检测模型" Style="{StaticResource HintText}" />
+                                                <ComboBox x:Name="ModelBox" Style="{StaticResource GlassComboBox}" Height="36" Margin="0,5,0,0"
+                                                          SelectionChanged="ModelBox_SelectionChanged" />
+                                                <TextBlock x:Name="ModelHint" Style="{StaticResource HintText}" Margin="0,7,0,0" />
+                                                <TextBlock Text="推理强度" Style="{StaticResource HintText}" Margin="0,12,0,0" />
+                                                <ComboBox x:Name="StrengthBox" Style="{StaticResource GlassComboBox}" Height="36" Margin="0,5,0,0"
+                                                          SelectionChanged="StrengthBox_SelectionChanged" />
+                                                <TextBlock x:Name="StrengthHint" Style="{StaticResource HintText}" Margin="0,7,0,0" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Grid.Column="2" Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                            <StackPanel>
+                                                <TextBlock Text="深度检测能力" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,5,0,10"
+                                                           Text="多项检测相互补充，提高复杂样本检出率。" />
+                                                <Border Height="1" Background="#E8EDF5" Margin="0,0,0,10" />
+                                                <CheckBox x:Name="ArchiveCheck" Style="{StaticResource GlassSwitch}" Content="压缩包扫描（内嵌 7-Zip）" />
+                                                <CheckBox x:Name="OverlayCheck" Style="{StaticResource GlassSwitch}" Content="数据叠加扫描" Margin="0,9,0,0" />
+                                                <CheckBox x:Name="EntropyCheck" Style="{StaticResource GlassSwitch}" Content="熵值检测" Margin="0,9,0,0" />
+                                                <CheckBox x:Name="SandboxCheck" Style="{StaticResource GlassSwitch}" Content="沙箱行为复核" Margin="0,9,0,0" />
+                                                <CheckBox x:Name="LiveLogCheck" Style="{StaticResource GlassSwitch}" Content="实时推理日志" Margin="0,9,0,0" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,9,0,0"
+                                                           Text="扫描页右侧会实时显示模型推理、解包与检测记录。" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="18,15">
+                                        <StackPanel>
+                                            <TextBlock Text="扫描判定与历史" Style="{StaticResource SectionTitle}" />
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="恶意判定阈值" Style="{StaticResource HintText}" />
+                                                    <TextBox x:Name="ThresholdBox" Style="{StaticResource GlassTextBox}" Margin="0,5,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="单文件超时（秒）" Style="{StaticResource HintText}" />
+                                                    <TextBox x:Name="TimeoutBox" Style="{StaticResource GlassTextBox}" Margin="0,5,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="4">
+                                                    <TextBlock Text="历史最多保留条数" Style="{StaticResource HintText}" />
+                                                    <TextBox x:Name="HistoryBox" Style="{StaticResource GlassTextBox}" Margin="0,5,0,0" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
+                                                       Text="模型输出恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2 的推荐工作点。" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- 3 外观与体验 -->
+                                <StackPanel x:Name="AppearancePanel" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.08*" />
+                                            <ColumnDefinition Width="12" />
+                                            <ColumnDefinition Width="0.92*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                            <StackPanel>
+                                                <TextBlock Text="外观" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,5,0,12"
+                                                           Text="选择主界面主题与窗口效果。" />
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="88" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="主题" VerticalAlignment="Center" Foreground="{StaticResource Ink}" FontSize="13" />
+                                                    <ComboBox x:Name="ThemeBox" Grid.Column="1" Style="{StaticResource GlassComboBox}" Height="36"
+                                                              SelectionChanged="ThemeBox_SelectionChanged">
+                                                        <ComboBoxItem Content="跟随系统" />
+                                                        <ComboBoxItem Content="浅色" />
+                                                        <ComboBoxItem Content="深色" />
+                                                    </ComboBox>
+                                                </Grid>
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
+                                                           Text="主题会在重启应用后生效。" />
+                                                <Border Height="1" Background="#E8EDF5" Margin="0,13,0,11" />
+                                                <CheckBox x:Name="LiquidGlassCheck" Style="{StaticResource GlassSwitch}" Content="启用窗口圆角与半透明效果" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="53,5,0,0"
+                                                           Text="用于右下角提示与弹窗，保持与系统风格一致。" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Grid.Column="2" Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                            <StackPanel>
+                                                <TextBlock Text="界面说明" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Style="{StaticResource HintText}" Margin="0,5,0,12"
+                                                           Text="这一版采用简洁的浅色界面，减少装饰和干扰。" />
+                                                <TextBlock Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}" FontSize="12" LineHeight="22"
+                                                           Text="• 首次配置使用浅色窗口，不受系统深色模式影响。&#x0a;• 右下角提示与扫描结果使用相同的配色。&#x0a;• 主界面继续使用系统 Fluent 风格。" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- 4 样本共享与账户 -->
+                                <StackPanel x:Name="SharingPanel" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="病毒样本共享" Style="{StaticResource SectionTitle}" />
+                                                <TextBlock Grid.Column="1" Text="默认关闭，需你明确同意" FontSize="10.5" Foreground="{StaticResource InkMuted}" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <CheckBox x:Name="ConsentCheck" Style="{StaticResource GlassSwitch}" Margin="0,11,0,0"
+                                                      Content="同意将发现的病毒样本上传到公开样本库" />
+                                            <CheckBox x:Name="AutoUploadCheck" Style="{StaticResource GlassSwitch}" Margin="0,9,0,0"
+                                                      Content="扫描发现样本时自动上传（fork → 分支 → 提交 → 提 PR）" />
+                                            <Border Background="#F8FAFC" BorderBrush="#E5E9F0" BorderThickness="1" CornerRadius="8"
+                                                    Padding="13,11" Margin="0,12,0,0">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock Text="固定样本库（无需填写仓库所有者）" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                                        <TextBlock x:Name="RepoLinkText" Style="{StaticResource BodyText}" FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource AccentText}" Margin="0,4,0,0" />
+                                                        <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
+                                                                   Text="流程：SHA-256 去重 → fork 官方仓库 → 新建分支 → 提交样本与 meta.json → 创建 Pull Request。" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Margin="16,0,0,0" Width="132">
+                                                        <TextBlock Text="优先平台" Style="{StaticResource HintText}" />
+                                                        <ComboBox x:Name="ProviderBox" Style="{StaticResource GlassComboBox}" Height="34" Margin="0,5,0,0"
+                                                                  SelectionChanged="ProviderBox_SelectionChanged">
+                                                            <ComboBoxItem Content="GitHub" />
+                                                            <ComboBoxItem Content="Gitee" />
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                        <StackPanel>
+                                            <TextBlock Text="账户绑定" Style="{StaticResource SectionTitle}" />
+                                            <Border Background="#F8FAFC" BorderBrush="#E5E9F0" BorderThickness="1" CornerRadius="8"
+                                                    Padding="12,9" Margin="0,10,0,0">
+                                                <TextBlock x:Name="AccountStatusText" Style="{StaticResource BodyText}" Foreground="{StaticResource InkSoft}"
+                                                           FontSize="12" Text="尚未绑定账户" />
+                                            </Border>
+                                            <StackPanel Orientation="Horizontal" Margin="0,11,0,0">
+                                                <Button x:Name="OAuthButton" Content="一键浏览器授权" Click="OAuthButton_Click"
+                                                        Style="{StaticResource GlassButton}" MinWidth="160" />
+                                                <Button x:Name="UnbindButton" Content="解绑" Click="UnbindButton_Click"
+                                                        Style="{StaticResource GhostGlassButton}" Margin="8,0,0,0" IsEnabled="False" />
+                                                <Button x:Name="PatToggleButton" Content="使用访问令牌" Click="PatToggleButton_Click"
+                                                        Style="{StaticResource GhostGlassButton}" Margin="8,0,0,0" />
+                                            </StackPanel>
+                                            <StackPanel x:Name="PatPanel" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
+                                                <PasswordBox x:Name="TokenBox" Width="390" Height="36" Padding="10,6"
+                                                             Background="#FFFFFF" Foreground="{StaticResource Ink}"
+                                                             BorderBrush="#C9D2DF" BorderThickness="1" CaretBrush="{StaticResource Ink}" />
+                                                <Button Content="验证并绑定" Click="PatButton_Click" Style="{StaticResource GlassButton}" Margin="8,0,0,0" />
+                                            </StackPanel>
+                                            <TextBlock Style="{StaticResource HintText}" Margin="0,10,0,0"
+                                                       Text="点击授权会用系统浏览器打开 GitHub / Gitee 授权页，无需填写 Client ID、Secret 或仓库所有者；凭据以 DPAPI 加密保存在本机。" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- 5 完成 -->
+                                <StackPanel x:Name="FinishPanel" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="20,18">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="50" Height="50" CornerRadius="25" Background="#E8F7EF">
+                                                <TextBlock Text="✓" FontSize="24" FontWeight="Bold" Foreground="#16A34A"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="配置已完成" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                                                <TextBlock Text="点击“完成并进入 WindGird”后生效，之后可以随时在设置里修改。"
+                                                           Style="{StaticResource HintText}" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource GlassCardStyle}" Padding="18,16">
+                                        <StackPanel>
+                                            <TextBlock Text="配置摘要" Style="{StaticResource SectionTitle}" />
+                                            <Border Background="#F8FAFC" BorderBrush="#E5E9F0" BorderThickness="1"
+                                                    CornerRadius="8" Padding="15,12" Margin="0,10,0,0">
+                                                <TextBlock x:Name="SummaryText" Style="{StaticResource BodyText}" FontSize="12.5" LineHeight="25"
+                                                           Foreground="{StaticResource InkSoft}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </ScrollViewer>
+
+                    <!-- 底部操作栏 -->
+                    <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="#E5E9F0" Padding="28,12,28,14">
+                        <StackPanel>
+                            <Border x:Name="ErrorBanner" Background="#FDECEC" BorderBrush="#F5C2C2" BorderThickness="1"
+                                    CornerRadius="6" Padding="11,8" Margin="0,0,0,10" Visibility="Collapsed">
+                                <TextBlock x:Name="ErrorText" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" />
+                            </Border>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="所有设置保存在本机，之后都能在“设置”里修改。" FontSize="11.5"
+                                           Foreground="{StaticResource InkMuted}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button x:Name="CancelButton" Content="退出" Click="CancelButton_Click"
+                                            Style="{StaticResource GhostGlassButton}" MinWidth="76" />
+                                    <Button x:Name="BackButton" Content="上一步" Click="BackButton_Click"
+                                            Style="{StaticResource GhostGlassButton}" Margin="8,0,0,0" MinWidth="84" />
+                                    <Button x:Name="NextButton" Content="下一步" Click="NextButton_Click"
+                                            Style="{StaticResource GlassButton}" Margin="8,0,0,0" MinWidth="112" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Grid>
         </Border>
     </Grid>
