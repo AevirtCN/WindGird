@@ -1,10 +1,10 @@
-# WindGird Plus 1.1.0 Beta 公测版
+# WindGird Plus 1.1.5 Beta 公测版
 
 ![概览](docs/screenshots/app-overview.png)
 
 WindGird Plus 是一个本地恶意软件扫描客户端：**PE 特征提取、模型推理与深度检测全部在 C# 进程内完成**，不需要 Python，也不依赖云端沙箱。扫描、隔离、信任区与历史记录默认只保存在本机 `%LOCALAPPDATA%\WindGird`。
 
-当前版本：**1.1.0 Beta 公测版**（版本号以 1.0 为基线，按 `1.1.0`、`1.2.0` 递增）。
+当前版本：**1.1.5 Beta 公测版**（版本号以 1.0 为基线，按 `1.0.x`、`1.1.x`、`1.2.x` 递增）。
 
 ## 主要能力
 
@@ -15,7 +15,9 @@ WindGird Plus 是一个本地恶意软件扫描客户端：**PE 特征提取、�
 - **隔离区**：AES-256-GCM 加密保存、DPAPI 主密钥、还原与彻底删除；危险操作前经过安全桌面人工验证码闸门。
 - **实时防护**：无内核驱动方案，监听桌面 / 下载 / 文档 / 临时目录 / 启动项等目录，发现命中阈值立即加密隔离。
 - **历史与审计**：本地扫描历史、CSV 导出、带哈希链的审计日志。
-- **WinUI 3 + WPF 混合渲染**：主界面由 WinUI 3 承载，右下角拦截/扫描提示、OOBE 与全局液态玻璃效果由独立 WPF 渲染层绘制（DWM Acrylic + 圆角玻璃），OOBE 结束后以关键帧「先快后慢」放大补间过渡到主界面，避免启动白屏。
+- **WinUI 3 + WPF 混合渲染**：主界面由 WinUI 3 承载，右下角拦截/扫描提示与 OOBE 由独立 WPF 渲染层绘制，窗口圆角与边缘可自定义；V1.1.5 OOBE 改为简洁浅色界面（左侧步骤导航、配置卡片、右下角浅色警示窗），结束后以关键帧「先快后慢」放大补间过渡到主界面。
+- **OOBE 配置预设与开机自启**：支持「均衡推荐 / 极致防护 / 轻量」一键套用，并可设置开机自动启动。
+- **系统安全体检**：概览页新增一键体检，汇总实时防护、浏览器预检、沙箱、签名信任、开机自启、UAC 与样本授权状态并给出评分。
 - **样本共享与一键 OAuth（可选）**：同意后才会上传样本；无需填写 Client ID / Secret / 仓库所有者，点击授权直接打开浏览器完成 GitHub Device Flow 或 Gitee OAuth（内置回调 `127.0.0.1:18320`），固定提交到官方样本库 `AevirtCN/WindGird-Features`；客户端自动 fork 仓库 → 新建分支 → 提交样本与元数据 → 创建 Pull Request。
 - **浏览器下载提前检测**：读取 Edge / Chrome / Brave / Firefox 历史记录嗅探下载链接，最多 64 线程预取到本机沙箱预检；命中恶意后立即清理浏览器临时/最终下载文件并加入 URL 阻断列表，同时弹出右下角 WPF 警示窗。可在设置中随时关闭。
 - **沙箱防逃逸强化**：低完整性令牌 + 禁用特权受限令牌 + Job Object 强约束，令牌或 Job 分配失败时 fail-closed 直接终止，不回退普通令牌，不允许子进程逃逸。
@@ -23,7 +25,13 @@ WindGird Plus 是一个本地恶意软件扫描客户端：**PE 特征提取、�
 
 ## 界面截图
 
-![OOBE](docs/screenshots/oobe-welcome.png)
+![OOBE 欢迎](docs/screenshots/oobe-welcome.png)
+
+![OOBE 防护设置](docs/screenshots/oobe-protection.png)
+
+![OOBE 外观设置](docs/screenshots/oobe-appearance.png)
+
+![拦截弹窗](docs/screenshots/toast-guard.png)
 
 ![扫描](docs/screenshots/app-scan.png)
 
@@ -88,7 +96,7 @@ dotnet run --project tools\scan-harness\ScanHarness.csproj -c Release
 
 ## 使用说明
 
-1. 运行 Release 附件中的 `WindGirdPlusSetup-v1.1.0-Beta.exe`，按向导完成安装；安装包会安装本机根证书、桌面与开始菜单快捷方式、右键菜单和系统卸载项。
+1. 运行 Release 附件中的 `WindGirdPlusSetup-v1.1.5-Beta.exe`，按向导完成安装；安装包会安装本机根证书、桌面与开始菜单快捷方式、右键菜单和系统卸载项。
 2. 首次启动进入 OOBE，按需开启实时防护、模型强度、外观与样本上传授权。
 3. 在「扫描」页选择智能 / 全盘 / 自定义扫描；在「隔离区」查看与还原被隔离文件；在「信任区」管理按哈希放行的文件。
 4. 需要贡献样本时，先在设置中同意上传并绑定 GitHub / Gitee 账户，再在扫描结果或隔离区点击「提交样本」。
