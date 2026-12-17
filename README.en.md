@@ -1,47 +1,71 @@
-# 🛡️ WindGrid Client (MVP)
+# WindGird Plus 1.1.5 Beta
 
-WindGrid is an ultra-lightweight malware detection engine based on edge machine learning. This repository is for the Windows Client (WinUI 3) of the main program.
+![Overview](docs/screenshots/app-overview.png)
 
-⚠️ Notice: This repository contains the client UI, underlying communication mechanisms, and rate-limiting control logic. For the core AI models (1.26MB / 300KB quantized), feature extractors, and training scripts, please refer to the WindGridModel Repository: https://gitee.com/aevirtcn/windgird-model
+WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## ✨ Core Features (Client-side)
+## Highlights
 
-* Native WinUI 3 Architecture: Built on C# and .NET 8, providing a smooth, modern, and low-resource dark mode UI experience.
-* Security Privilege & Protection: Enforces administrator privileges via app.manifest, laying the groundwork for future SCM (Service Control Manager) anti-kill mechanisms, heartbeat keep-alive, and SetProcessMitigationPolicy calls.
-* Smart Circuit Breaker & Cache: Built-in asynchronous communication queue. When cloud rate limits (5 times/min) are triggered, suspicious features are not dropped but encrypted and cached locally (features_cache.json), automatically retrying in the next window.
-* Dual-Repository Architecture: The client is distributed independently, while the core scanning engine is fully open-source, ensuring a balance between commercial security and community co-building.
+- **Detection models**: `Availtr V3.2-Ultra` by default (threshold 0.90), with `Availtr V3.1-Ultra` selectable (threshold 0.994091); 1,537-dimensional PE features and ONNX Runtime 1.20.1 CPU inference.
+- **Scan modes**: Smart, Full, Custom and Explorer right-click scan.
+- **Deep inspection**: embedded 7-Zip extraction, image / PDF / Office overlay data and embedded PE, macro and PDF active content, entropy checks and sandbox behavior review.
+- **Publisher signature trust**: only Microsoft-signed files and files signed by this project's pinned certificate are trusted; everything else still goes through model scoring.
+- **Quarantine**: AES-256-GCM encrypted storage with DPAPI master key and restore / permanent delete guarded by a secure-desktop challenge.
+- **Real-time protection**: user-level directory monitoring for Desktop, Downloads, Documents, Temp and Startup folders; hits are moved to quarantine immediately.
+- **History and audit**: local scan history, CSV export and hash-chained audit log.
+- **WinUI 3 + WPF hybrid UI**: the main shell is WinUI 3; the bottom-right alerts and OOBE are rendered by a bundled WPF host with a clean light theme. The OOBE transitions into the overview with a keyframed expand animation.
+- **OOBE presets and auto-start**: Balanced / Max Protection / Lite presets and optional launch at sign-in.
+- **System security check-up**: one-click score card on the overview page.
+- **Optional sample sharing**: after explicit consent and browser OAuth (GitHub / Gitee), the client forks the fixed sample repository `AevirtCN/WindGird-Features`, creates a branch, commits the sample and opens a Pull Request.
+- **Browser download pre-check**: reads Edge / Chrome / Brave / Firefox download links, pre-fetches up to 64 threads into the sandbox, blocks malicious links and cancels the browser download, then shows a WPF alert.
+- **Hardened sandbox**: low-integrity restricted token + Job Object; token or job failures fail closed.
+- **Installer and uninstaller**: single-file setup installs the root certificate, shortcuts, context-menu entry and uninstall entry; uninstall can keep or remove local user data.
 
-## 🚀 Quick Start (Dev Environment)
+## Screenshots
 
-Currently in the early MVP stage, it requires Visual Studio 2022 on a Windows environment for compilation.
+![OOBE welcome](docs/screenshots/oobe-welcome.png)
 
-### Prerequisites
-* Windows 10 (version 1809 or higher) / Windows 11
-* .NET 8.0 SDK
-* Windows App SDK 1.5
+![OOBE protection](docs/screenshots/oobe-protection.png)
 
-### Build Guide
-1. Clone this repository:
-   git clone https://gitee.com/aevirtcn/windgird.git
-2. Open WindGrid.UI.csproj with Visual Studio 2022.
-3. Ensure the solution platform is set to x64.
-4. Press F5 to build and run.
+![OOBE appearance](docs/screenshots/oobe-appearance.png)
 
-### Logic Verification (No C# required)
-We provide a Python-based verification script for the rate-limiting cache logic:
-   python3 mock_uploader.py
+![Blocked download alert](docs/screenshots/toast-guard.png)
 
-## 🛡️ Architecture & Privacy
+![Scan](docs/screenshots/app-scan.png)
 
-* Zero Raw File Upload: The client extracts 1220-dimensional features locally and only uploads abstract vectors and SHA-256 hashes. User privacy is strictly protected.
-* One-Machine-One-Code: Setup.exe reads the motherboard S/N to claim a Token. Uploader.exe uses the hardcoded Token and device fingerprint for communication, preventing reverse engineering and API flooding.
+![Quarantine](docs/screenshots/app-quarantine.png)
 
-## ⚖️ License & Legal Boundaries
+![Settings](docs/screenshots/app-settings.png)
 
-* This Client Project (WindGrid Client): Licensed under AGPL-3.0.
-* Strict Declaration: Any individual or enterprise modifying and providing network services (including cloud APIs, SaaS platforms) based on this project must open-source their entire server and client code.
-* Official Client: The standalone .exe installer distributed by the project initiator is a closed-source compiled artifact.
+## Model repository
 
-## 🤝 Contribution
+Model weights and checkpoints are stored separately:
 
-Issues and Pull Requests are welcome. For AI model or 1220-dimensional feature extractor topics, please visit the model repository.
+- Gitee: <https://gitee.com/aevirtcn/windgird-model>
+- Sample repository / GitHub mirror: <https://github.com/AevirtCN/WindGird-Features>
+
+Place `availtr_v3.2_ultra.onnx` and `availtr_v3.1_ultra.onnx` under `training/checkpoints/` before building from source.
+
+## Build
+
+Requirements: Windows 10/11 x64, .NET 8 SDK, Visual Studio 2022 with Windows App SDK and C++ desktop workloads.
+
+```powershell
+# Main app
+dotnet build WindGird.UI.csproj -c Release -p:Platform=x64
+
+# Publish main app
+dotnet publish WindGird.UI.csproj -c Release -r win-x64 --self-contained true `
+  -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false -p:Platform=x64 -o dist\payload-app
+
+# Scan regression (including signature-trust assertions)
+dotnet run --project tools\scan-harness\ScanHarness.csproj -c Release
+```
+
+The single-file installer is assembled with `tools/build-merged.ps1` and `tools/make-single.ps1`.
+
+## Notes
+
+- Scan results are model inferences and not a guarantee of absolute safety.
+- Sample upload is off by default and only runs after explicit consent and account binding.
+- See [LICENSE](LICENSE) for the project license.
