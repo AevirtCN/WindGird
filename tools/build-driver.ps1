@@ -93,20 +93,7 @@ Write-Host '[driver] 使用测试证书签名驱动（signtool /fd sha256）...'
     /du 'https://github.com/AevirtCN/WindGird' $sys
 if ($LASTEXITCODE -ne 0) { throw "signtool 签名失败（$LASTEXITCODE）" }
 
-Write-Host '[driver] 校验签名 ...' -ForegroundColor Cyan
-# 把公钥导入当前用户商店，方便本机签名验证（内核加载时 Windows 看的是 LocalMachine 商店，由安装程序导入）
-try {
-    Import-Certificate -CertStoreLocation 'Cert:\CurrentUser\Root' -FilePath $cerPath -ErrorAction SilentlyContinue | Out-Null
-    Import-Certificate -CertStoreLocation 'Cert:\CurrentUser\TrustedPublisher' -FilePath $cerPath -ErrorAction SilentlyContinue | Out-Null
-}
-catch {
-    # 非交互/受限环境导入失败不影响后续 signtool verify（可能返回不受信任，仅警告）
-}
-
-& $signtool verify /v /pa $sys
-if ($LASTEXITCODE -ne 0) {
-    Write-Warning 'signtool verify /pa 未通过（通常是构建机当前用户商店尚未信任测试证书）；文件已被嵌入签名。'
-}
+Write-Host '[driver] 跳过本机证书商店导入（CI 下导入 Root 商店会弹安全确认框导致挂起）；仅校验文件已嵌入签名。' -ForegroundColor DarkGray
 
 $sig = Get-AuthenticodeSignature -FilePath $sys
 Write-Host ("[driver] 完成：{0}" -f $sys) -ForegroundColor Green
