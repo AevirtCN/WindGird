@@ -42,16 +42,17 @@ if (-not $msbuild) {
     throw '找不到 MSBuild.exe：请安装 Visual Studio 2022 并勾选“使用 C++ 的桌面开发”。'
 }
 
-# 优先使用本机 WDK 实际安装的 km 头文件版本，避免 WDK 与 SDK 版本不匹配导致 MSB8036
+# 选择本机已安装的 Windows SDK 版本（含 um\Windows.h 的目录），避免 MSB8036。
+# 注意：不能拿 WDK 的 km 头文件版本当 WindowsTargetPlatformVersion——老 WDK 可能只有 km 没有对应 SDK。
 $msbuildArgs = @($proj, '/p:Configuration=Release', '/p:Platform=x64', '/m', '/v:m', '/nologo')
 $kitsInclude = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
 if (Test-Path $kitsInclude) {
-    $kmVer = Get-ChildItem $kitsInclude -Directory -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path (Join-Path $_.FullName 'km') } |
-        Sort-Object Name -Descending | Select-Object -First 1
-    if ($kmVer) {
-        Write-Host ("[driver] 使用 WDK 10 Include 版本：{0}" -f $kmVer.Name) -ForegroundColor DarkGray
-        $msbuildArgs += "/p:WindowsTargetPlatformVersion=$($kmVer.Name)"
+    $sdkVer = Get-ChildItem $kitsInclude -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path (Join-Path $_.FullName 'um\Windows.h') -and (Test-Path (Join-Path $_.FullName 'shared\ntdef.h')) } |
+        Sort-Object { [version]($_.Name -replace '[^0-9.]','') } -Descending | Select-Object -First 1
+    if ($sdkVer) {
+        Write-Host ("[driver] 使用 Windows SDK 版本：{0}" -f $sdkVer.Name) -ForegroundColor DarkGray
+        $msbuildArgs += "/p:WindowsTargetPlatformVersion=$($sdkVer.Name)"
     }
 }
 
