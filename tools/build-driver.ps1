@@ -42,24 +42,19 @@ if (-not $msbuild) {
     throw '找不到 MSBuild.exe：请安装 Visual Studio 2022 并勾选“使用 C++ 的桌面开发”。'
 }
 
-# 选择本机已安装的 Windows SDK 版本（含 um\Windows.h 的目录），避免 MSB8036。
-# 注意：不能拿 WDK 的 km 头文件版本当 WindowsTargetPlatformVersion——老 WDK 可能只有 km 没有对应 SDK。
+# SDK/WDK 由工程中的 NuGet 包（Microsoft.Windows.WDK.x64）提供，不再依赖本机安装的 Windows SDK 版本。
+# 只需 msbuild /restore 让 NuGet 还原包后直接编译。
+$useNuGetWdk = (Select-String -Path $proj -Pattern 'Microsoft\.Windows\.WDK\.x64' -Quiet)
 $msbuildArgs = @($proj, '/p:Configuration=Release', '/p:Platform=x64', '/m', '/v:m', '/nologo')
-$kitsInclude = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
-if (Test-Path $kitsInclude) {
-    $sdkVer = Get-ChildItem $kitsInclude -Directory -ErrorAction SilentlyContinue |
-        Where-Object { (Test-Path (Join-Path $_.FullName 'um\Windows.h')) -and (Test-Path (Join-Path $_.FullName 'shared\ntdef.h')) } |
-        Sort-Object { [version]($_.Name -replace '[^0-9.]','') } -Descending | Select-Object -First 1
-    if ($sdkVer) {
-        Write-Host ("[driver] 使用 Windows SDK 版本：{0}" -f $sdkVer.Name) -ForegroundColor DarkGray
-        $msbuildArgs += "/p:WindowsTargetPlatformVersion=$($sdkVer.Name)"
-    }
+if ($useNuGetWdk) {
+    Write-Host '[driver] 使用 NuGet 提供的 WDK 10.0.28000（Microsoft.Windows.WDK.x64）' -ForegroundColor DarkGray
+    $msbuildArgs += '/restore'
 }
 
 Write-Host '[driver] 编译 WindGirdKernel.sys ...' -ForegroundColor Cyan
 & $msbuild @msbuildArgs
 if ($LASTEXITCODE -ne 0) {
-    throw "驱动编译失败（$LASTEXITCODE）。请确认已安装 Windows 11 WDK（WindowsKernelModeDriver10.0 工具集）与 Windows SDK 10.0.26100。"
+    throw "驱动编译失败（$LASTEXITCODE）。请确认已安装 Visual Studio 2026（含 WDK VS 组件）并能从 nuget.org 还原 Microsoft.Windows.WDK.x64。"
 }
 
 $sys = Join-Path $root 'Driver\build\x64\Release\WindGirdKernel.sys'

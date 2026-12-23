@@ -16,7 +16,7 @@
     <ProjectGuid>{7D4C9E1A-3B6F-4A2D-9E5C-2F8B1A6D4C70}</ProjectGuid>
     <RootNamespace>WindGirdKernel</RootNamespace>
     <Keyword>Win32Proj</Keyword>
-    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformVersion>10.0.28000.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -62,6 +62,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="WindGirdKernelIoctl.h" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- WDK / Windows SDK 通过 NuGet 提供（现代 WDK 官方 CI 推荐方式），无需在本机安装完整 WDK MSI。
+         依赖 Microsoft.Windows.SDK.cpp.x64 会自动打入 Windows SDK 头文件与库。 -->
+    <PackageReference Include="Microsoft.Windows.WDK.x64" Version="10.0.28000.3231" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

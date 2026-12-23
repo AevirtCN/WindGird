@@ -48,38 +48,6 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - name: Install Windows 11 SDK + WDK (28000)
-        shell: pwsh
-        timeout-minutes: 20
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            throw 'winget not available on runner'
-          }
-
-          $inc = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
-          function Test-Kit([string]$ver) {
-            return (Test-Path (Join-Path $inc "$ver\km\ntddk.h")) -and (Test-Path (Join-Path $inc "$ver\um\Windows.h"))
-          }
-
-          if (Test-Kit '10.0.28000.0') {
-            Write-Host 'SDK + WDK 10.0.28000.0 already present.'
-          }
-          else {
-            Write-Host 'Installing Windows SDK 10.0.28000...'
-            winget install --id Microsoft.WindowsSDK.10.0.28000 --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-            if ($LASTEXITCODE -ne 0) { throw "SDK install failed ($LASTEXITCODE)" }
-
-            Write-Host 'Installing Windows WDK 10.0.28000...'
-            winget install --id Microsoft.WindowsWDK.10.0.28000 --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-            if ($LASTEXITCODE -ne 0) { throw "WDK install failed ($LASTEXITCODE)" }
-
-            if (-not (Test-Kit '10.0.28000.0')) {
-              Get-ChildItem $inc -Directory -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ("  include: " + $_.Name) }
-              throw 'SDK/WDK 10.0.28000 not found after install'
-            }
-          }
-
       - name: Create placeholder models for CI compile only
         shell: pwsh
         run: |
