@@ -1,0 +1,195 @@
+name: Build & Verify (WindGird For Development)
+
+# 只做编译 + 无侵入自检（不安装驱动、不改 testsigning），用于在云端验证：
+#   1) WDK 内核驱动可以编译并完成测试签名
+#   2) 主程序 / 安装向导 / Boot 单文件引导器（DEV_EDITION）可以发布
+#   3) 开发版安装包的风险确认护栏（未传 --accept-dev-risk 时拒绝安装）与 --verify 正常
+# 完整极限压缩的单文件 exe 请在有完整模型的本机运行 tools\build-dev.ps1 生成。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'Driver/**'
+      - 'Installer/**'
+      - 'Services/Driver/**'
+      - 'Services/Realtime/RealtimeGuard.cs'
+      - 'tools/build-driver.ps1'
+      - 'tools/make-dev-cert.ps1'
+      - 'tools/build-dev.ps1'
+      - '.github/workflows/build-dev.yml'
+
+concurrency:
+  group: build-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Install WDK (if missing)
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inc = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+          $hasWdk = $false
+          if (Test-Path $inc) {
+            $hasWdk = [bool](Get-ChildItem $inc -Directory -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path (Join-Path $_.FullName 'km') } | Select-Object -First 1)
+          }
+          if ($hasWdk) {
+            Write-Host 'WDK already present on runner.'
+            Get-ChildItem $inc -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'km') } | ForEach-Object { Write-Host ("  km: " + $_.Name) }
+          }
+          else {
+            Write-Host 'Installing WDK via Chocolatey...'
+            choco install windowsdriverkit10 -y --no-progress --ignore-checksums
+            if ($LASTEXITCODE -ne 0) { throw "WDK install failed ($LASTEXITCODE)" }
+          }
+
+      - name: Create placeholder models for CI compile only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $PWD 'training\checkpoints'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $models = @('availtr_v3.2_speedy.onnx','availtr_v3.2_max.onnx','availtr_v3.2_turbo.onnx','availtr_m1.onnx','availtr_v3.2_ultra.onnx','availtr_v3.2.onnx')
+          foreach ($m in $models) {
+            $p = Join-Path $dir $m
+            if (-not (Test-Path $p)) {
+              # CI 占位文件：仅用于让 MSBuild 的 Content 复制通过，不用于发布
+              [System.IO.File]::WriteAllBytes($p, (New-Object byte[] 16))
+            }
+          }
+
+      - name: Generate dev test-signing cert
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File tools\make-dev-cert.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'make-dev-cert failed' }
+
+      - name: Build & sign kernel driver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File tools\build-driver.ps1 -SkipCert
+          if ($LASTEXITCODE -ne 0) { throw 'build-driver failed' }
+          $sys = 'Driver\build\x64\Release\WindGirdKernel.sys'
+          if (-not (Test-Path $sys)) {
+            $sys = (Get-ChildItem Driver -Recurse -Filter WindGirdKernel.sys | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+          }
+          if (-not $sys -or -not (Test-Path $sys)) { throw 'WindGirdKernel.sys not found after build' }
+          Write-Host "Driver: $sys ($((Get-Item $sys).Length) bytes)"
+          $sig = Get-AuthenticodeSignature -FilePath $sys
+          Write-Host "Signature: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+          if (-not $sig.SignerCertificate) { throw 'Driver is not signed!' }
+          $dest = Join-Path $env:RUNNER_TEMP 'WindGirdKernel.sys'
+          Copy-Item $sys $dest -Force
+          "DRIVER_PATH=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish main app (CI compile check)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish WindGird.UI.csproj -c Release -r win-x64 --self-contained true `
+            -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false -o dist-dev\payload-app -v m
+          if ($LASTEXITCODE -ne 0) { throw "app publish failed ($LASTEXITCODE)" }
+          if (-not (Test-Path 'dist-dev\payload-app\WindGird.exe')) { throw 'WindGird.exe missing' }
+
+      - name: Publish installer and dev bootstrapper
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish Installer\WindGird.Setup.csproj -c Release -r win-x64 --self-contained true `
+            -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false -o dist-dev\installer -v m
+          if ($LASTEXITCODE -ne 0) { throw "installer publish failed ($LASTEXITCODE)" }
+          dotnet publish Installer\Boot\WindGird.Boot.csproj -c Release -p:DevEdition=true -o dist-dev\boot-dev -v m
+          if ($LASTEXITCODE -ne 0) { throw "boot publish failed ($LASTEXITCODE)" }
+          if (-not (Test-Path 'dist-dev\boot-dev\WindGirdForDevelopmentSetup.exe')) { throw 'dev boot exe missing' }
+          if (-not (Test-Path 'dist-dev\installer\WindGirdSetup.exe')) { throw 'installer exe missing' }
+
+      - name: Assemble test stage & run non-invasive checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = (Join-Path $PWD 'dist-dev\ci-stage')
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "$stage\app","$stage\cert","$stage\driver" | Out-Null
+          Copy-Item 'dist-dev\payload-app\*' "$stage\app" -Recurse -Force
+          Copy-Item 'signing\WindGird.cer' "$stage\cert\WindGird.cer" -Force
+          Copy-Item 'signing\dev\WindGirdDev.cer' "$stage\cert\WindGirdDev.cer" -Force
+          Copy-Item $env:DRIVER_PATH "$stage\driver\WindGirdKernel.sys" -Force
+          "edition=development`r`nname=WindGird For Development`r`n" | Set-Content "$stage\dev-edition.txt" -Encoding ascii
+
+          $setup = (Resolve-Path 'dist-dev\installer\WindGirdSetup.exe').Path
+          $log = Join-Path $env:TEMP 'WindGirdSetup-cli.log'
+
+          function Invoke-Setup([string[]]$SetupArgs) {
+            if (Test-Path $log) { Remove-Item $log -Force -ErrorAction SilentlyContinue }
+            $quoted = @()
+            foreach ($a in $SetupArgs) { if ($a -match '\s') { $quoted += ('"' + $a + '"') } else { $quoted += $a } }
+            $p = Start-Process -FilePath $setup -ArgumentList $quoted -Wait -PassThru -WindowStyle Hidden
+            return $p.ExitCode
+          }
+
+          Write-Host '--- [1] --verify --payload-dir (expect exit 0) ---'
+          $code = Invoke-Setup @('--verify', '--payload-dir', $stage)
+          Write-Host "exit=$code"
+          if ($code -ne 0) { throw "--verify failed ($code)" }
+          $v = Get-Content $log -Raw
+          if ($v -notmatch '开发版标记：True' -or $v -notmatch '内核驱动存在：True' -or $v -notmatch '测试签名证书存在：True') { throw 'verify output missing dev markers' }
+
+          Write-Host '--- [2] --silent without --accept-dev-risk (expect exit 4, no changes) ---'
+          $code = Invoke-Setup @('--silent', '--payload-dir', $stage, '--dir', (Join-Path $env:TEMP 'wg-never-install'))
+          Write-Host "exit=$code"
+          if ($code -ne 4) { throw "expected safety refusal exit 4, got $code" }
+          $logText = Get-Content $log -Raw
+          if ($logText -notmatch '拒绝安装') { throw 'refusal message missing' }
+
+          Write-Host '--- [3] --silent with --accept-dev-risk but --no-cert (expect exit 4) ---'
+          $code = Invoke-Setup @('--silent', '--accept-dev-risk', '--no-cert', '--payload-dir', $stage, '--dir', (Join-Path $env:TEMP 'wg-never-install'))
+          Write-Host "exit=$code"
+          if ($code -ne 4) { throw "expected exit 4 for --no-cert on dev, got $code" }
+
+          Write-Host '--- [4] --silent --dry-run (probe only, expect exit 0) ---'
+          $code = Invoke-Setup @('--silent', '--dry-run', '--payload-dir', $stage)
+          Write-Host "exit=$code"
+          if ($code -ne 0) { throw "dry-run failed ($code)" }
+          Get-Content $log -Raw | Write-Host
+
+          # 确保测试没有创建任何安装目录
+          if (Test-Path (Join-Path $env:TEMP 'wg-never-install')) { throw 'safety test unexpectedly created install dir!' }
+
+      - name: Upload build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: windgird-dev-ci
+          if-no-files-found: error
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/WindGirdKernel.sys
+            dist-dev/boot-dev/WindGirdForDevelopmentSetup.exe
+            dist-dev/installer/WindGirdSetup.exe

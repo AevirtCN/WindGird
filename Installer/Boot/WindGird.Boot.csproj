@@ -4,12 +4,16 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>WindGirdPlusSetup</AssemblyName>
+    <AssemblyName Condition="'$(DevEdition)' != 'true'">WindGirdPlusSetup</AssemblyName>
+    <AssemblyName Condition="'$(DevEdition)' == 'true'">WindGirdForDevelopmentSetup</AssemblyName>
+    <DevEdition Condition="'$(DevEdition)' == ''">false</DevEdition>
+    <DefineConstants Condition="'$(DevEdition)' == 'true'">$(DefineConstants);DEV_EDITION</DefineConstants>
     <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
     <Version>1.2.0</Version>
     <AssemblyVersion>1.2.0.0</AssemblyVersion>
     <FileVersion>1.2.0.0</FileVersion>
-    <InformationalVersion>1.2.0 Beta 公测版</InformationalVersion>
+    <InformationalVersion Condition="'$(DevEdition)' != 'true'">1.2.0 Beta 公测版</InformationalVersion>
+    <InformationalVersion Condition="'$(DevEdition)' == 'true'">1.2.0 For Development</InformationalVersion>
     <AssemblyTitle>WindGird Plus 安装程序</AssemblyTitle>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
@@ -30,7 +34,9 @@
     <EmbeddedResource Include="..\Assets\7z.dll" LogicalName="boot.7z.dll" />
     <EmbeddedResource Include="..\Assets\WindGird-64.png" LogicalName="boot.logo.png" />
     <!-- 真正的安装器目录（含 .NET 运行时与主程序载荷），由 build 脚本预先压好 -->
-    <EmbeddedResource Include="..\..\dist\setup-payload.7z" LogicalName="boot.setup.7z" Condition="Exists('..\..\dist\setup-payload.7z')" />
+    <EmbeddedResource Include="..\..\dist\setup-payload.7z" LogicalName="boot.setup.7z" Condition="'$(DevEdition)' != 'true' And Exists('..\..\dist\setup-payload.7z')" />
+    <!-- For Development 版载荷单独放在 dist-dev\，不覆盖普通版 -->
+    <EmbeddedResource Include="..\..\dist-dev\setup-payload.7z" LogicalName="boot.setup.7z" Condition="'$(DevEdition)' == 'true' And Exists('..\..\dist-dev\setup-payload.7z')" />
   </ItemGroup>
 
   <ItemGroup>

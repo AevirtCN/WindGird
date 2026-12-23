@@ -7,6 +7,8 @@ namespace WindGird.Setup.Services;
 ///   WindGirdSetup.exe --verify                 检查载荷能否解开（不写系统、不需要管理员）
 ///   WindGirdSetup.exe --silent [--dir 路径] [--no-cert] [--no-desk] [--no-menu] [--launch]
 ///   WindGirdSetup.exe --uninstall [--dir 路径]
+///   For Development 版静默安装必须额外加 --accept-dev-risk（BitLocker 开启时还要加 --accept-bitlocker-risk），
+///   否则直接拒绝安装 —— 无人值守场景也不能在没有明示确认的情况下打开 testsigning。
 /// 所有输出同时写到 %TEMP%\WindGirdSetup-cli.log，方便拿日志排查。
 /// </summary>
 internal static class Cli
@@ -31,12 +33,17 @@ internal static class Cli
                 Say("  --verify                         只验证内嵌载荷能否完整解开");
                 Say("  --silent [--dir 路径] [--no-cert] [--no-desk] [--no-menu] [--launch]");
                 Say("  --uninstall [--dir 路径]");
+                Say("  For Development 版额外参数：");
+                Say("    --accept-dev-risk          确认已知晓测试签名模式会导致部分游戏/反作弊无法运行");
+                Say("    --accept-bitlocker-risk    BitLocker 开启时确认已备份恢复密钥（否则拒绝安装）");
+                Say("  --dry-run                        仅探测系统环境并打印结果，不做任何修改（配合 --silent 使用）");
                 return 0;
             }
 
             var options = new InstallOptions();
             var verifyOnly = mode == "--verify";
             var uninstall = mode == "--uninstall";
+            var dryRun = args.Any(a => a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase));
 
             for (var i = 1; i < args.Length; i++)
             {
@@ -57,6 +64,12 @@ internal static class Cli
                         break;
                     case "--launch":
                         options.LaunchAfter = true;
+                        break;
+                    case "--accept-dev-risk":
+                        options.DevRiskAccepted = true;
+                        break;
+                    case "--accept-bitlocker-risk":
+                        options.BitLockerRiskAccepted = true;
                         break;
                 }
             }
@@ -88,6 +101,20 @@ internal static class Cli
                     Say($"主程序存在：{File.Exists(Path.Combine(appExt, "WindGird.exe"))}");
                     Say($"证书存在：{File.Exists(Path.Combine(ext, "cert", "WindGird.cer"))}");
                     Say($"模型存在：{File.Exists(Path.Combine(appExt, "Assets", "availtr_v3.2_speedy.onnx"))}");
+                    var devExt = DevEdition.IsDevStage(ext);
+                    Say($"开发版标记：{devExt}");
+                    if (devExt)
+                    {
+                        var driverOk = File.Exists(Path.Combine(ext, "driver", DevEdition.DriverFileName));
+                        var devCertOk = File.Exists(Path.Combine(ext, "cert", DevEdition.DevCertFileName));
+                        Say($"内核驱动存在：{driverOk}");
+                        Say($"测试签名证书存在：{devCertOk}");
+                        if (!driverOk || !devCertOk)
+                        {
+                            return 3;
+                        }
+                    }
+
                     return filesExt.Length > 0 && File.Exists(Path.Combine(appExt, "WindGird.exe")) ? 0 : 2;
                 }
 
@@ -112,11 +139,65 @@ internal static class Cli
                     Say($"主程序存在：{File.Exists(Path.Combine(app, "WindGird.exe"))}");
                     Say($"证书存在：{File.Exists(Path.Combine(stage, "cert", "WindGird.cer"))}");
                     Say($"模型存在：{File.Exists(Path.Combine(app, "Assets", "availtr_v3.2_speedy.onnx"))}");
+                    var devStage = DevEdition.IsDevStage(stage);
+                    Say($"开发版标记：{devStage}");
+                    if (devStage)
+                    {
+                        var driverOk = File.Exists(Path.Combine(stage, "driver", DevEdition.DriverFileName));
+                        var devCertOk = File.Exists(Path.Combine(stage, "cert", DevEdition.DevCertFileName));
+                        Say($"内核驱动存在：{driverOk}");
+                        Say($"测试签名证书存在：{devCertOk}");
+                        if (!driverOk || !devCertOk)
+                        {
+                            return 3;
+                        }
+                    }
+
                     return files.Length > 0 && File.Exists(Path.Combine(app, "WindGird.exe")) ? 0 : 2;
                 }
                 finally
                 {
                     try { Directory.Delete(temp, true); } catch { }
+                }
+            }
+
+            if (dryRun)
+            {
+                Say("dry-run：仅检测系统环境，不会写入、不会修改启动配置、不会安装任何文件。");
+                var probe = DevEnvironmentProbe.Probe();
+                Say("系统状态：" + probe.Summary);
+                if (Payload.HasExternalStage)
+                {
+                    Say("开发版标记：" + DevEdition.IsDevStage(Payload.ExternalStage));
+                }
+
+                if (probe.BlockingReason is { } block)
+                {
+                    Say("阻断项：" + block);
+                }
+
+                foreach (var warning in probe.SoftWarnings)
+                {
+                    Say("风险提示：" + warning);
+                }
+
+                return 0;
+            }
+
+            if (Payload.HasExternalStage && DevEdition.IsDevStage(Payload.ExternalStage))
+            {
+                if (!options.DevRiskAccepted)
+                {
+                    Say("拒绝安装：这是 WindGird For Development（内核驱动 + 测试签名）安装包。");
+                    Say("开启测试签名模式后，部分游戏与反作弊程序可能无法正常运行。");
+                    Say("如确认继续，请在命令行显式追加 --accept-dev-risk（并确保已阅读 docs/WINDGIRD_FOR_DEVELOPMENT.md）。");
+                    return 4;
+                }
+
+                if (!options.InstallCertificate)
+                {
+                    Say("拒绝安装：开发版必须安装测试签名证书链，不能使用 --no-cert。");
+                    return 4;
                 }
             }
 

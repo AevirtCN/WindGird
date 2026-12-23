@@ -40,6 +40,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- ===== 顶部品牌 ===== -->
@@ -55,9 +56,9 @@
                        Stretch="Uniform" VerticalAlignment="Center" />
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="WindGird Plus" FontSize="25" FontWeight="SemiBold"
+                    <TextBlock x:Name="BrandTitleText" Text="WindGird Plus" FontSize="25" FontWeight="SemiBold"
                                Foreground="{StaticResource TitleBrush}" CharacterSpacing="-10" />
-                    <TextBlock Text="本地恶意软件扫描引擎 · 安装向导" FontSize="12.5"
+                    <TextBlock x:Name="BrandSubText" Text="本地恶意软件扫描引擎 · 安装向导" FontSize="12.5"
                                Foreground="{StaticResource MutedBrush}" />
                 </StackPanel>
 
@@ -120,8 +121,32 @@
                 </StackPanel>
             </Border>
 
+            <!-- ===== 开发版风险警告（仅 For Development 版可见，默认折叠） ===== -->
+            <Border x:Name="DevWarningPanel" Grid.Row="2" CornerRadius="14" Padding="18,14,18,14"
+                    Background="#FFF2F1" BorderBrush="#D93025" BorderThickness="1.5"
+                    Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE7BA;" FontSize="17" Foreground="#C5221F" VerticalAlignment="Center" />
+                        <TextBlock Text="警告：WindGird For Development 将开启 Windows 测试签名模式（testsigning）"
+                                   FontSize="14.5" FontWeight="SemiBold" Foreground="#B3261E"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <TextBlock FontSize="12.5" TextWrapping="Wrap" Foreground="#B3261E" LineHeight="20"
+                               Text="本版本包含未由 Microsoft 签名的内核驱动（WindGirdKernel.sys）。安装程序会自动执行 bcdedit /set testsigning on 并导入测试签名证书。测试模式开启时，部分游戏和程序将无法正常运行（例如使用 Vanguard、Easy Anti-Cheat、BattlEye 等反作弊的游戏，以及依赖驱动签名/内存完整性的安全软件），桌面右下角还会显示“测试模式”水印。请确认后进行安装操作！" />
+
+                    <TextBlock x:Name="DevEnvText" FontSize="11.5" TextWrapping="Wrap" Foreground="#8C1D18"
+                               Text="正在检测系统环境（安全启动 / BitLocker / 内存完整性 / testsigning）…" />
+
+                    <CheckBox x:Name="DevConfirmCheck" Margin="0,2,0,0" Checked="DevConfirm_Changed"
+                              Unchecked="DevConfirm_Changed" Foreground="#B3261E" FontWeight="SemiBold"
+                              Content="我已知晓上述风险，确认继续安装 WindGird For Development" />
+                </StackPanel>
+            </Border>
+
             <!-- ===== 进度 ===== -->
-            <Border Grid.Row="2" CornerRadius="14" Padding="18,15,18,15"
+            <Border Grid.Row="3" CornerRadius="14" Padding="18,15,18,15"
                     Background="{StaticResource CardBrush}"
                     BorderBrush="{StaticResource CardStrokeBrush}"
                     BorderThickness="1">
@@ -171,7 +196,7 @@
             </Border>
 
             <!-- ===== 日志（默认收起，展开走系统动画） ===== -->
-            <Expander x:Name="LogExpander" Grid.Row="3" Header="安装日志"
+            <Expander x:Name="LogExpander" Grid.Row="4" Header="安装日志"
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                 <Border Background="#0E1620" CornerRadius="9" Padding="12" Margin="0,4,0,0">
                     <ScrollViewer x:Name="LogScroll" Height="150" VerticalScrollBarVisibility="Auto">
@@ -182,7 +207,7 @@
             </Expander>
 
             <!-- ===== 底部 ===== -->
-            <Grid Grid.Row="4" VerticalAlignment="Center" Margin="0,2,0,0" ColumnSpacing="8">
+            <Grid Grid.Row="5" VerticalAlignment="Center" Margin="0,2,0,0" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />

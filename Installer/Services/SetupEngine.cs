@@ -14,11 +14,24 @@ internal sealed class InstallOptions
     public bool StartMenuShortcut { get; set; } = true;
     public bool RegisterShellMenu { get; set; } = true;
     public bool LaunchAfter { get; set; }
+
+    /// <summary>开发版：用户已勾选风险确认复选框（或命令行显式传入 --accept-dev-risk）。</summary>
+    public bool DevRiskAccepted { get; set; }
+
+    /// <summary>开发版：BitLocker 开启时用户已确认已备份恢复密钥（或命令行传入 --accept-bitlocker-risk）。</summary>
+    public bool BitLockerRiskAccepted { get; set; }
 }
 
 internal sealed record ProgressReport(string Message, double? Fraction = null, bool IsError = false);
 
-internal sealed record InstallResult(bool Success, string Message, string ExecutablePath, bool CertificateInstalled);
+internal sealed record InstallResult(
+    bool Success,
+    string Message,
+    string ExecutablePath,
+    bool CertificateInstalled,
+    bool IsDevelopment = false,
+    bool RebootRequired = false,
+    string? Notice = null);
 
 /// <summary>
 /// 安装流程本体：切载荷 → 解压 → 装根证书 → 结束旧进程 → 铺文件 → 快捷方式 → 右键菜单。
@@ -91,6 +104,21 @@ internal static class SetupEngine
             Report("文件解压完成。", 0.50);
             cancellationToken.ThrowIfCancellationRequested();
 
+            // ---- 是否开发版（内核驱动 + 测试签名）----
+            var isDev = DevEdition.IsDevStage(stage);
+            if (isDev && !options.DevRiskAccepted)
+            {
+                return new InstallResult(false,
+                    "未确认开发版风险提示，安装已终止。请重新运行安装程序并勾选风险确认复选框后再安装。",
+                    string.Empty, false, true);
+            }
+
+            if (isDev && options.InstallCertificate == false)
+            {
+                return new InstallResult(false,
+                    "开发版必须安装测试签名证书链，不能取消“安装根证书”。", string.Empty, false, true);
+            }
+
             // ---- 根证书 ----
             if (options.InstallCertificate)
             {
@@ -145,9 +173,49 @@ internal static class SetupEngine
                 throw new InvalidOperationException("安装包缺少卸载脚本 Assets\\uninstall.ps1，安装包内容不完整。");
             }
 
+            // ---- 开发版：测试签名证书、内核驱动、bcdedit testsigning on ----
+            DevSetupResult? devResult = null;
+            if (isDev)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var preProbe = DevEnvironmentProbe.Probe();
+                if (preProbe.BlockingReason is { } blockReason)
+                {
+                    throw new InvalidOperationException(blockReason);
+                }
+
+                if (preProbe.BitLocker == true && !options.BitLockerRiskAccepted)
+                {
+                    throw new InvalidOperationException(
+                        "检测到 BitLocker 已开启。修改启动配置后重启时可能需要输入 BitLocker 恢复密钥；" +
+                        "请确认你已备份恢复密钥后再继续安装（界面中会弹出二次确认，命令行请加 --accept-bitlocker-risk）。");
+                }
+
+                devResult = DevSetup.Install(
+                    stage,
+                    options.TargetDir,
+                    (message, fraction) => Report(message, fraction),
+                    cancellationToken);
+                Report("内核驱动已注册，测试签名配置完成。", 0.915);
+            }
+
+            if (isDev)
+            {
+                try
+                {
+                    File.WriteAllText(Path.Combine(options.TargetDir, "dev-edition.flag"),
+                        "WindGird For Development\r\n内核驱动 + 测试签名版\r\n");
+                }
+                catch
+                {
+                    // 标记文件写失败不影响安装；卸载脚本还能靠 ProgramData 状态文件识别
+                }
+            }
+
             if (options.DesktopShortcut)
             {
-                var lnk = Path.Combine(Shortcuts.DesktopPath, "WindGird Plus.lnk");
+                var lnk = Path.Combine(Shortcuts.DesktopPath, isDev ? "WindGird For Development.lnk" : "WindGird Plus.lnk");
                 if (Shortcuts.TryCreate(lnk, installedExe, null, options.TargetDir, File.Exists(icon) ? icon : null, out var err))
                 {
                     Report("已创建桌面快捷方式。", 0.89);
@@ -160,9 +228,9 @@ internal static class SetupEngine
 
             if (options.StartMenuShortcut)
             {
-                var dir = Path.Combine(Shortcuts.StartMenuProgramsPath, "WindGird");
+                var dir = Path.Combine(Shortcuts.StartMenuProgramsPath, isDev ? "WindGird For Development" : "WindGird");
                 Directory.CreateDirectory(dir);
-                var lnk = Path.Combine(dir, "WindGird Plus.lnk");
+                var lnk = Path.Combine(dir, isDev ? "WindGird For Development.lnk" : "WindGird Plus.lnk");
                 if (Shortcuts.TryCreate(lnk, installedExe, null, options.TargetDir, File.Exists(icon) ? icon : null, out var err))
                 {
                     Report("已创建开始菜单项。", 0.91);
@@ -172,7 +240,7 @@ internal static class SetupEngine
                     Report("开始菜单项创建失败：" + err, 0.91);
                 }
 
-                var uninstallLnk = Path.Combine(dir, "卸载 WindGird Plus.lnk");
+                var uninstallLnk = Path.Combine(dir, isDev ? "卸载 WindGird For Development.lnk" : "卸载 WindGird Plus.lnk");
                 var psExe = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.System),
                     "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -197,7 +265,7 @@ internal static class SetupEngine
             {
                 try
                 {
-                    if (RegisterUninstallEntry(options.TargetDir, uninstallScript, installedExe, icon))
+                    if (RegisterUninstallEntry(options.TargetDir, uninstallScript, installedExe, icon, isDev))
                     {
                         Report("已注册系统卸载项（设置 → 应用 → 已安装的应用）。", 0.93);
                     }
@@ -245,8 +313,13 @@ internal static class SetupEngine
                 // 临时目录删不掉不影响安装结果
             }
 
+            var devNotice = devResult is null ? null :
+                devResult.RebootRequired
+                    ? "需要重启电脑：重启后“测试模式”才会生效并加载 WindGirdKernel 内核驱动（桌面右下角会出现“测试模式”水印）。"
+                    : "内核驱动已加载。";
             Report("安装完成。", 1.0);
-            return new InstallResult(true, "安装完成", installedExe, certInstalled);
+            return new InstallResult(true, "安装完成", installedExe, certInstalled,
+                isDev, devResult?.RebootRequired ?? false, devNotice ?? devResult?.Warning);
         }
         catch (OperationCanceledException)
         {
@@ -319,8 +392,10 @@ internal static class SetupEngine
         return string.IsNullOrWhiteSpace(extra) ? args : args + " " + extra;
     }
 
-    private static bool RegisterUninstallEntry(string targetDir, string uninstallScript, string installedExe, string icon)
+    private static bool RegisterUninstallEntry(string targetDir, string uninstallScript, string installedExe, string icon, bool isDev)
     {
+        var uninstallKeyName = isDev ? "WindGirdForDevelopment" : UninstallKeyName;
+        var displayName = isDev ? "WindGird For Development" : "WindGird Plus";
         var psExe = PowerShellPath;
         if (!File.Exists(psExe))
         {
@@ -353,14 +428,14 @@ internal static class SetupEngine
             {
                 using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
                 using var key = baseKey.CreateSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallKeyName,
+                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + uninstallKeyName,
                     writable: true);
                 if (key is null)
                 {
                     continue;
                 }
 
-                key.SetValue("DisplayName", "WindGird Plus", RegistryValueKind.String);
+                key.SetValue("DisplayName", displayName, RegistryValueKind.String);
                 key.SetValue("DisplayVersion", version, RegistryValueKind.String);
                 key.SetValue("Publisher", "AevirtCN", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
@@ -447,6 +522,21 @@ internal static class SetupEngine
                 }
             }
 
+            // ---- 开发版：内核驱动服务、驱动文件、测试签名证书、恢复 testsigning ----
+            DevCleanupResult devCleanup;
+            try
+            {
+                devCleanup = DevSetup.Cleanup(
+                    targetDir,
+                    (message, fraction) => progress.Report(new ProgressReport(message, fraction)),
+                    warnings);
+            }
+            catch (Exception ex)
+            {
+                devCleanup = new DevCleanupResult(false, false, false, null);
+                Warn("清理开发版内核驱动/测试签名失败", ex);
+            }
+
             progress.Report(new ProgressReport("移除本程序安装的根证书…", 0.4));
             try
             {
@@ -461,7 +551,9 @@ internal static class SetupEngine
             foreach (var lnk in new[]
                      {
                          Path.Combine(Shortcuts.DesktopPath, "WindGird Plus.lnk"),
-                         Path.Combine(Shortcuts.CommonDesktopPath, "WindGird Plus.lnk")
+                         Path.Combine(Shortcuts.CommonDesktopPath, "WindGird Plus.lnk"),
+                         Path.Combine(Shortcuts.DesktopPath, "WindGird For Development.lnk"),
+                         Path.Combine(Shortcuts.CommonDesktopPath, "WindGird For Development.lnk")
                      })
             {
                 try
@@ -480,7 +572,9 @@ internal static class SetupEngine
             foreach (var dir in new[]
                      {
                          Path.Combine(Shortcuts.StartMenuProgramsPath, "WindGird"),
-                         Path.Combine(Shortcuts.CommonProgramsPath, "WindGird")
+                         Path.Combine(Shortcuts.CommonProgramsPath, "WindGird"),
+                         Path.Combine(Shortcuts.StartMenuProgramsPath, "WindGird For Development"),
+                         Path.Combine(Shortcuts.CommonProgramsPath, "WindGird For Development")
                      })
             {
                 try
@@ -521,9 +615,13 @@ internal static class SetupEngine
                 }
             }
 
+            var devNote = devCleanup.RestoredTestSigning
+                ? " 已恢复 testsigning off，请重启电脑以退出“测试模式”（游戏/反作弊重启后恢复）。"
+                : devCleanup.RebootRequired ? " 需要重启电脑完成清理。" : string.Empty;
+
             if (warnings.Count == 0)
             {
-                progress.Report(new ProgressReport("卸载完成。用户数据已保留（%LOCALAPPDATA%\\WindGird）。", 1.0));
+                progress.Report(new ProgressReport("卸载完成。用户数据已保留（%LOCALAPPDATA%\\WindGird）。" + devNote, 1.0));
                 return true;
             }
 

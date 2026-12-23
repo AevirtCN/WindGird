@@ -56,6 +56,14 @@ internal sealed class BootForm : Form
 {
     private const string PayloadName = "boot.setup.7z";
 
+#if DEV_EDITION
+    private const string EditionTitle = "WindGird For Development";
+    private const string EditionSubTitle = "For Development · 1.2.0 · 内核驱动 + 测试签名";
+#else
+    private const string EditionTitle = "WindGird Plus";
+    private const string EditionSubTitle = "安装程序 1.2.0 Beta 公测版";
+#endif
+
     private readonly bool _silent;
 
     private readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
@@ -72,7 +80,7 @@ internal sealed class BootForm : Form
     {
         _silent = silent;
 
-        Text = "WindGird Plus 安装程序";
+        Text = EditionTitle + " 安装程序";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(520, 296);
@@ -196,12 +204,12 @@ internal sealed class BootForm : Form
 
         using (var dark = new SolidBrush(Color.FromArgb(26, 29, 36)))
         {
-            g.DrawString("WindGird Plus", titleFont, dark, 92, 32);
+            g.DrawString(EditionTitle, titleFont, dark, 92, 32);
         }
 
         using (var grey = new SolidBrush(Color.FromArgb(122, 130, 145)))
         {
-            g.DrawString("安装程序 1.2.0 Beta 公测版", subFont, grey, 94, 62);
+            g.DrawString(EditionSubTitle, subFont, grey, 94, 62);
         }
 
         // 状态行
@@ -353,7 +361,7 @@ internal sealed class BootForm : Form
                 _detail = ex.Message;
                 Invalidate();
 
-                MessageBox.Show(this, "无法启动安装程序：\n\n" + ex.Message, "WindGird Plus", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "无法启动安装程序：\n\n" + ex.Message, EditionTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             });
         }

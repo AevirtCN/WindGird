@@ -24,6 +24,18 @@ WindGird Plus 是一个本地恶意软件扫描客户端：**PE 特征提取、�
 - **PE 特征口径修正**：对齐 EMBER2024 官方记录 —— COFF / DLL 特性位按真实位掩码映射、节区属性使用 `CNT_CODE` 等官方命名并补齐对齐位、数据目录首位补 `has_relocs`、PE magic 按数值参与特征、节区/入口名小写化；`training/extract_ember.py` 同步修正。
 - 完整审计报告见模型仓库 `docs/FP_AUDIT_2026-12-21.md`。
 
+### WindGird For Development（内核驱动 + 测试签名版）
+
+仓库还提供一个**仅限开发测试**的分支版本：`WindGird For Development`。它额外包含 WDM 内核驱动
+`WindGirdKernel.sys`（进程/镜像加载监控）与安装器开发版流程：红色风险警告 + 强制确认复选框，
+安装时自动执行 `bcdedit /set testsigning on` 并导入测试签名证书；卸载时自动恢复 `testsigning off` 并清理驱动。
+
+> ⚠️ 测试模式开启时，部分游戏和反作弊程序（及依赖驱动签名的安全软件）将无法正常运行，请确认后再安装。
+> 普通版 WindGird Plus 不包含驱动、不会开启测试模式，行为不变。
+
+详见 [docs/WINDGIRD_FOR_DEVELOPMENT.md](docs/WINDGIRD_FOR_DEVELOPMENT.md)；构建入口 `tools/build-dev.ps1`，
+CI 工作流 `.github/workflows/build-dev.yml`。
+
 ## 主要能力
 
 - **检测模型**：内置 6 个 Availtr 模型 —— 默认 `Availtr V3.2-Speedy`，可切换 `V3.2-Max` / `V3.2-Turbo` / `M1` / `V3.2-Ultra` / `V3.2`（阈值均为 0.90，切换模型时自动套用该模型推荐阈值）；1,537 维 PE 特征向量，ONNX Runtime 1.20.1 CPU 推理。

@@ -2,6 +2,7 @@
 bin/
 obj/
 dist/
+dist-dev/
 
 # IDE 与本地文件
 .vs/
@@ -21,6 +22,7 @@ training/logs/
 signing/*.pfx
 signing/*.key
 signing/*.p12
+signing/dev/
 
 # 模型权重单独放在 windgird-model 仓库
 training/checkpoints/

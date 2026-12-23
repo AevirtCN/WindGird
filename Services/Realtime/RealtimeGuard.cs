@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using WindGird.UI.Models;
+using WindGird.UI.Services.Driver;
 using WindGird.UI.Services.Pe;
 
 namespace WindGird.UI.Services.Realtime;
@@ -48,6 +49,7 @@ public sealed class RealtimeGuard : IDisposable
 
     private CancellationTokenSource? _cts;
     private readonly List<Task> _workers = new();
+    private KernelMonitor? _kernelMonitor;
 
     private long _scanned;
     private long _quarantined;
@@ -107,14 +109,57 @@ public sealed class RealtimeGuard : IDisposable
             }
         }
 
+        // 若系统运行着 WindGird For Development 的内核驱动（WindGirdKernel.sys），
+        // 额外接入进程创建 / 镜像加载事件：即使文件落在热目录之外，也能被内核事件第一时间送进扫描队列。
+        try
+        {
+            _kernelMonitor = KernelMonitor.TryStart(OnKernelEvent);
+            if (_kernelMonitor is not null)
+            {
+                AuditLog.Write("realtime", "kernel-monitor", true, "WindGirdKernel.sys connected");
+            }
+        }
+        catch
+        {
+            _kernelMonitor = null;
+        }
+
         for (var i = 0; i < 2; i++)
         {
             _workers.Add(Task.Run(() => WorkerLoopAsync(token), token));
         }
 
         IsRunning = true;
-        AuditLog.Write("realtime", "start", true, $"roots={_watchers.Count}");
+        AuditLog.Write("realtime", "start", true,
+            $"roots={_watchers.Count} kernelMonitor={_kernelMonitor is not null}");
         RaiseState();
+    }
+
+    /// <summary>内核驱动回调：只处理带镜像路径的进程创建与镜像加载事件。</summary>
+    private void OnKernelEvent(KernelEvent evt)
+    {
+        if (string.IsNullOrEmpty(evt.ImagePath))
+        {
+            return;
+        }
+
+        if (evt.Type != KernelEvent.ProcessCreate && evt.Type != KernelEvent.ImageLoad)
+        {
+            return;
+        }
+
+        try
+        {
+            var path = NtPathMapper.ToWin32Path(evt.ImagePath);
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                Enqueue(path);
+            }
+        }
+        catch
+        {
+            // 忽略单个事件
+        }
     }
 
     public void Stop()
@@ -123,6 +168,17 @@ public sealed class RealtimeGuard : IDisposable
         {
             return;
         }
+
+        try
+        {
+            _kernelMonitor?.Dispose();
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        _kernelMonitor = null;
 
         foreach (var watcher in _watchers)
         {

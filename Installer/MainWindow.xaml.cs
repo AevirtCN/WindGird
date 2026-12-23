@@ -17,10 +17,20 @@ public sealed partial class MainWindow : Window
     private bool _installing;
     private bool _finished;
     private string _installedExe = string.Empty;
+    private bool _isDev;
+    private bool _devProbeDone;
+    private bool _devBlocked;
+    private bool _bitLockerConfirmed;
+    private DevEnvInfo? _devEnv;
 
     private const int Width_ = 940;
     private const int CompactHeight_ = 654;
     private const int LoggedHeight_ = 846;
+    private const int DevCompactHeight_ = 902;
+    private const int DevLoggedHeight_ = 1086;
+
+    private int CompactHeight => _isDev ? DevCompactHeight_ : CompactHeight_;
+    private int LoggedHeight => _isDev ? DevLoggedHeight_ : LoggedHeight_;
 
     // 阶段状态：0..3 进行中，4 = 全部完成
     private int _step = -1;
@@ -36,12 +46,13 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        Title = "WindGird Plus 安装程序";
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(Width_, CompactHeight_));
+        var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+        _isDev = DevEdition.IsDevStage(Payload.ExternalStage);
+
+        Title = _isDev ? "WindGird For Development 安装程序" : "WindGird Plus 安装程序";
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(Width_, CompactHeight));
         CenterOnScreen();
         TrySetWindowIcon();
-
-        var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
         SetupLog.Info("MainWindow 构造，参数: " + string.Join(" ", args));
         SetupLog.Info($"IsElevated={SetupEngine.IsElevated}, ExternalStage={Payload.ExternalStage ?? "(null)"}, HasExternalStage={Payload.HasExternalStage}");
 
@@ -72,6 +83,11 @@ public sealed partial class MainWindow : Window
         AdminBar.IsOpen = !SetupEngine.IsElevated;
         VersionText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0") + " Beta 公测版";
 
+        if (_isDev)
+        {
+            ConfigureDevelopmentUi(args);
+        }
+
         if (!SetupEngine.IsElevated)
         {
             AppendLog("提示：当前不是管理员，安装根证书时会出现 UAC 提示（这是预期行为）。");
@@ -98,7 +114,138 @@ public sealed partial class MainWindow : Window
 
         // 日志展开/收起时窗口跟着长高/变矮，避免大片空白或内容被挤
         LogExpander.RegisterPropertyChangedCallback(Expander.IsExpandedProperty, (_, _) =>
-            ResizeHeight(LogExpander.IsExpanded ? LoggedHeight_ : CompactHeight_));
+            ResizeHeight(LogExpander.IsExpanded ? LoggedHeight : CompactHeight));
+    }
+
+    // ================= 开发版（内核驱动 + 测试签名）=================
+
+    private void ConfigureDevelopmentUi(string[] args)
+    {
+        DevWarningPanel.Visibility = Visibility.Visible;
+        BrandTitleText.Text = "WindGird For Development";
+        BrandSubText.Text = "本地恶意软件扫描引擎 · 内核驱动开发测试版";
+        VersionText.Text = "For Development · v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+
+        // 开发版必须安装证书链（根证书 + 测试签名证书），不允许取消
+        CertCheck.IsChecked = true;
+        CertCheck.IsEnabled = false;
+        CertCheck.Content = "安装根证书与测试签名证书（开发版必须）";
+
+        Step2Text.Text = "安装证书（含测试签名证书）";
+        Step3Text.Text = "写入程序与内核驱动";
+        Step4Text.Text = "测试签名与快捷方式";
+        FootText.Text = "卸载即恢复 testsigning off　·　静默安装需加 --accept-dev-risk";
+
+        // 提权重启后把勾选状态带回来（用户在上一轮窗口里已经确认过）
+        if (args.Any(a => a.Equals("--dev-confirmed", StringComparison.OrdinalIgnoreCase)))
+        {
+            DevConfirmCheck.IsChecked = true;
+        }
+
+        if (args.Any(a => a.Equals("--bitlocker-confirmed", StringComparison.OrdinalIgnoreCase)))
+        {
+            _bitLockerConfirmed = true;
+        }
+
+        InstallButton.IsEnabled = false;
+        AppendLog("检测到 WindGird For Development 安装包：将开启 testsigning 并安装内核驱动 WindGirdKernel.sys。");
+        RootGrid.Loaded += OnRootLoadedForDevProbe;
+    }
+
+    private async void OnRootLoadedForDevProbe(object sender, RoutedEventArgs e)
+    {
+        RootGrid.Loaded -= OnRootLoadedForDevProbe;
+        await RefreshDevProbeAsync();
+    }
+
+    private async Task RefreshDevProbeAsync()
+    {
+        try
+        {
+            var info = await Task.Run(() => DevEnvironmentProbe.Probe());
+            ApplyDevEnv(info, log: true);
+        }
+        catch (Exception ex)
+        {
+            SetupLog.Error("开发版环境探测失败", ex);
+            DevEnvText.Text = "环境检测失败：" + ex.Message + "（仍可继续，安装时会再次检查）";
+        }
+    }
+
+    private void ApplyDevEnv(DevEnvInfo info, bool log)
+    {
+        _devEnv = info;
+        _devProbeDone = true;
+        _devBlocked = info.BlockingReason is not null;
+
+        var sb = new StringBuilder();
+        sb.Append("系统状态 → ").Append(info.Summary);
+
+        if (info.BlockingReason is { } reason)
+        {
+            sb.Append(Environment.NewLine).Append("✖ ").Append(reason);
+        }
+
+        foreach (var warning in info.SoftWarnings)
+        {
+            sb.Append(Environment.NewLine).Append("• ").Append(warning);
+        }
+
+        DevEnvText.Text = sb.ToString();
+
+        if (log)
+        {
+            AppendLog("环境检测：" + info.Summary);
+            if (info.BlockingReason is { } block)
+            {
+                AppendLog("无法安装：" + block);
+                AppendLog("已禁用“开始安装”按钮。请关闭 Secure Boot 后重新运行安装程序。");
+            }
+
+            foreach (var warning in info.SoftWarnings)
+            {
+                AppendLog("风险提示：" + warning);
+            }
+        }
+
+        RefreshInstallButtonForDev();
+    }
+
+    private void DevConfirm_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isDev || _installing || _finished)
+        {
+            return;
+        }
+
+        AppLogCheckedChanged();
+    }
+
+    private void AppLogCheckedChanged()
+    {
+        try
+        {
+            var isChecked = DevConfirmCheck.IsChecked == true;
+            AppendLog(isChecked
+                ? "用户已勾选确认：知晓测试签名模式对游戏/反作弊的影响，继续安装开发版。"
+                : "已取消风险确认，安装按钮已禁用。");
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        RefreshInstallButtonForDev();
+    }
+
+    private void RefreshInstallButtonForDev()
+    {
+        if (!_isDev || _installing || _finished)
+        {
+            return;
+        }
+
+        InstallButton.IsEnabled = DevConfirmCheck.IsChecked == true && !_devBlocked;
     }
 
     private async void OnRootLoadedForResume(object sender, RoutedEventArgs e)
@@ -129,7 +276,7 @@ public sealed partial class MainWindow : Window
                 _installing = false;
                 SetBusy(false);
                 InstallButton.Content = "重试";
-                InstallButton.IsEnabled = true;
+                InstallButton.IsEnabled = !_isDev || (DevConfirmCheck.IsChecked == true && !_devBlocked);
                 Browse2Disable(false);
             }
         }
@@ -197,7 +344,9 @@ public sealed partial class MainWindow : Window
         InstallCertificate = CertCheck.IsChecked == true,
         DesktopShortcut = DeskCheck.IsChecked == true,
         StartMenuShortcut = MenuCheck.IsChecked == true,
-        RegisterShellMenu = ShellCheck.IsChecked == true
+        RegisterShellMenu = ShellCheck.IsChecked == true,
+        DevRiskAccepted = _isDev && DevConfirmCheck.IsChecked == true,
+        BitLockerRiskAccepted = _isDev && _bitLockerConfirmed
     };
 
     // ================= 动效小工具 =================
@@ -438,6 +587,60 @@ public sealed partial class MainWindow : Window
 
         var options = BuildOptions();
 
+        if (_isDev)
+        {
+            if (DevConfirmCheck.IsChecked != true)
+            {
+                AppendLog("请先勾选红字风险确认复选框，才能继续安装 WindGird For Development。");
+                InstallButton.IsEnabled = false;
+                return;
+            }
+
+            if (!_devProbeDone)
+            {
+                await RefreshDevProbeAsync();
+            }
+
+            if (_devEnv?.BlockingReason is { } blockReason)
+            {
+                var blocked = new ContentDialog
+                {
+                    XamlRoot = RootGrid.XamlRoot,
+                    Title = "无法安装：Secure Boot 已开启",
+                    Content = blockReason,
+                    CloseButtonText = "知道了"
+                };
+                await blocked.ShowAsync();
+                return;
+            }
+
+            if (_devEnv?.BitLocker == true && !_bitLockerConfirmed)
+            {
+                var bitlockerDialog = new ContentDialog
+                {
+                    XamlRoot = RootGrid.XamlRoot,
+                    Title = "BitLocker 已开启：请先确认已备份恢复密钥",
+                    Content = "安装会执行 bcdedit /set testsigning on 修改启动配置。修改启动配置并重启后，"
+                              + "Windows 可能要求输入 BitLocker 恢复密钥；如果没有备份，可能无法进入系统或只能重装。\n\n"
+                              + "请先确认你已经在 Microsoft 账户 / 纸质记录 / 公司管理员处拿到这台电脑的 BitLocker 恢复密钥，再继续。\n\n"
+                              + "也可以先到“控制面板 → BitLocker 驱动器加密”中暂停保护后再安装。",
+                    PrimaryButtonText = "我已备份恢复密钥，继续",
+                    CloseButtonText = "取消",
+                    DefaultButton = ContentDialogButton.Close
+                };
+
+                if (await bitlockerDialog.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    AppendLog("用户在 BitLocker 确认处选择了取消，已停止安装。");
+                    return;
+                }
+
+                _bitLockerConfirmed = true;
+                options.BitLockerRiskAccepted = true;
+                AppendLog("用户确认已备份 BitLocker 恢复密钥。");
+            }
+        }
+
         if (options.InstallCertificate && !SetupEngine.IsElevated)
         {
             var dialog = new ContentDialog
@@ -485,6 +688,8 @@ public sealed partial class MainWindow : Window
             if (!options.DesktopShortcut) sb.Append(" --no-desk");
             if (!options.StartMenuShortcut) sb.Append(" --no-menu");
             if (!options.RegisterShellMenu) sb.Append(" --no-shell");
+            if (options.DevRiskAccepted) sb.Append(" --dev-confirmed");
+            if (options.BitLockerRiskAccepted) sb.Append(" --bitlocker-confirmed");
 
             var exe = Environment.ProcessPath!;
             var startInfo = new ProcessStartInfo(exe)
@@ -565,9 +770,24 @@ public sealed partial class MainWindow : Window
                 AnimateBar(100);
                 PercentText.Text = "100%";
                 ShowDoneMark();
-                StatusText.Text = result.CertificateInstalled
-                    ? "安装完成：根证书已进系统受信任 CA，程序已就位。"
-                    : "安装完成。（证书此前已存在，未重复安装）";
+                if (result.IsDevelopment)
+                {
+                    StatusText.Text = result.RebootRequired
+                        ? "安装完成：请重启电脑，测试模式与内核驱动才会生效。"
+                        : "安装完成：内核驱动已加载。";
+                }
+                else
+                {
+                    StatusText.Text = result.CertificateInstalled
+                        ? "安装完成：根证书已进系统受信任 CA，程序已就位。"
+                        : "安装完成。（证书此前已存在，未重复安装）";
+                }
+
+                if (!string.IsNullOrWhiteSpace(result.Notice))
+                {
+                    AppendLog(result.Notice!);
+                }
+
                 InstallButton.Content = "启动 WindGird";
                 InstallButton.IsEnabled = true;
                 CancelButton.Content = "关闭";
@@ -590,7 +810,7 @@ public sealed partial class MainWindow : Window
                 }
 
                 InstallButton.Content = "重试";
-                InstallButton.IsEnabled = true;
+                InstallButton.IsEnabled = !_isDev || (DevConfirmCheck.IsChecked == true && !_devBlocked);
                 Browse2Disable(false);
             }
         }
@@ -611,7 +831,7 @@ public sealed partial class MainWindow : Window
             StatusText.Text = "安装未完成：" + ex.Message;
             AppendLog("安装失败：" + ex.Message);
             InstallButton.Content = "重试";
-            InstallButton.IsEnabled = true;
+            InstallButton.IsEnabled = !_isDev || (DevConfirmCheck.IsChecked == true && !_devBlocked);
             Browse2Disable(false);
         }
     }
@@ -620,10 +840,11 @@ public sealed partial class MainWindow : Window
     {
         PathBox.IsEnabled = !disabled;
         BrowseButton.IsEnabled = !disabled;
-        CertCheck.IsEnabled = !disabled;
+        CertCheck.IsEnabled = !disabled && !_isDev;
         DeskCheck.IsEnabled = !disabled;
         MenuCheck.IsEnabled = !disabled;
         ShellCheck.IsEnabled = !disabled;
+        DevConfirmCheck.IsEnabled = !disabled;
     }
 
     private void LaunchInstalled()
