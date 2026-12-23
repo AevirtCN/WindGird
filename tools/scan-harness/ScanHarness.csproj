@@ -22,8 +22,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\training\checkpoints\availtr_v3.1_ultra.onnx" Link="Assets\availtr_v3.1_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_v3.2_speedy.onnx" Link="Assets\availtr_v3.2_speedy.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_v3.2_max.onnx" Link="Assets\availtr_v3.2_max.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_v3.2_turbo.onnx" Link="Assets\availtr_v3.2_turbo.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_m1.onnx" Link="Assets\availtr_m1.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\training\checkpoints\availtr_v3.2_ultra.onnx" Link="Assets\availtr_v3.2_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_v3.2.onnx" Link="Assets\availtr_v3.2.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\Installer\Assets\7z.exe" Link="Assets\7z.exe" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\Installer\Assets\7z.dll" Link="Assets\7z.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -1,4 +1,4 @@
-# WindGird Plus 1.1.5 Beta
+# WindGird Plus 1.2.0 Beta
 
 ![Overview](docs/screenshots/app-overview.png)
 
@@ -6,7 +6,7 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 
 ## Highlights
 
-- **Detection models**: `Availtr V3.2-Ultra` by default (threshold 0.90), with `Availtr V3.1-Ultra` selectable (threshold 0.994091); 1,537-dimensional PE features and ONNX Runtime 1.20.1 CPU inference.
+- **Detection models**: six Availtr models bundled — `Availtr V3.2-Speedy` by default, plus `V3.2-Max`, `V3.2-Turbo`, `M1`, `V3.2-Ultra` and `V3.2` (all at threshold 0.90, auto-applied when switching models); 1,537-dimensional PE features and ONNX Runtime 1.20.1 CPU inference.
 - **Scan modes**: Smart, Full, Custom and Explorer right-click scan.
 - **Deep inspection**: embedded 7-Zip extraction, image / PDF / Office overlay data and embedded PE, macro and PDF active content, entropy checks and sandbox behavior review.
 - **Publisher signature trust**: only Microsoft-signed files and files signed by this project's pinned certificate are trusted; everything else still goes through model scoring.
@@ -42,9 +42,11 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 Model weights and checkpoints are stored separately:
 
 - Gitee: <https://gitee.com/aevirtcn/windgird-model>
-- Sample repository / GitHub mirror: <https://github.com/AevirtCN/WindGird-Features>
+- GitHub mirror: <https://github.com/AevirtCN/windgird-model>
 
-Place `availtr_v3.2_ultra.onnx` and `availtr_v3.1_ultra.onnx` under `training/checkpoints/` before building from source.
+(Sample sharing lives in a separate repository: <https://github.com/AevirtCN/WindGird-Features>.)
+
+Place `availtr_v3.2_speedy.onnx`, `availtr_v3.2_max.onnx`, `availtr_v3.2_turbo.onnx`, `availtr_m1.onnx`, `availtr_v3.2_ultra.onnx` and `availtr_v3.2.onnx` under `training/checkpoints/` before building from source.
 
 ## Build
 

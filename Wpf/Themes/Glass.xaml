@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- V1.1.5 · 简洁浅色主题 -->
+    <!-- V1.2.0 · 简洁浅色主题 -->
     <SolidColorBrush x:Key="GlassBackground" Color="#FFFFFF" />
     <SolidColorBrush x:Key="GlassBackgroundDark" Color="#1F2937" />
     <SolidColorBrush x:Key="SidebarBackground" Color="#F7F9FC" />

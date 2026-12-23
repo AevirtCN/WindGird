@@ -558,7 +558,7 @@ public partial class OobeWindow : Window
 
     private void Strengths(int index)
     {
-        var modelIdx = WgCompat.Clamp(ModelCatalog.IndexOf("v3.2"), 0, ModelCatalog.Models.Count - 1);
+        var modelIdx = WgCompat.Clamp(ModelCatalog.IndexOf(ModelCatalog.Default.Id), 0, ModelCatalog.Models.Count - 1);
         if (ModelBox.SelectedIndex != modelIdx)
         {
             _loading = true;

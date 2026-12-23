@@ -119,7 +119,7 @@ try
     {
         Mode = ScanMode.Custom,
         CustomPaths = [notepad],
-        ModelId = "v3.2",
+        ModelId = "speedy",
         Strength = InferenceStrength.Balanced,
         Threshold = 0.90,
         EnableEntropy = true,
@@ -136,7 +136,7 @@ try
     {
         Mode = ScanMode.Custom,
         CustomPaths = [root],
-        ModelId = "v3.2",
+        ModelId = "speedy",
         Strength = InferenceStrength.Balanced,
         Threshold = 0.90,
         EnableEntropy = true,
@@ -160,7 +160,7 @@ try
     {
         Mode = ScanMode.Custom,
         CustomPaths = [binPath],
-        ModelId = "v3.2",
+        ModelId = "speedy",
         Strength = InferenceStrength.Balanced,
         Threshold = 0.90,
         EnableEntropy = true,
@@ -179,7 +179,7 @@ try
     {
         Mode = ScanMode.Custom,
         CustomPaths = [jpgPath],
-        ModelId = "v3.2",
+        ModelId = "speedy",
         Strength = InferenceStrength.Balanced,
         Threshold = 0.0001,
         EnableEntropy = true,
@@ -195,7 +195,7 @@ try
     {
         Mode = ScanMode.Custom,
         CustomPaths = [nestedZip],
-        ModelId = "v3.2",
+        ModelId = "speedy",
         Strength = InferenceStrength.Balanced,
         Threshold = 0.90,
         EnableEntropy = true,
@@ -208,7 +208,7 @@ try
     {
         Mode = ScanMode.Custom,
         CustomPaths = [nestedZip],
-        ModelId = "v3.2",
+        ModelId = "speedy",
         Strength = InferenceStrength.Deep,
         Threshold = 0.90,
         EnableEntropy = true,
@@ -217,23 +217,23 @@ try
     });
     Check("深度强度嵌套解包 2 层", r5.Summary.Archives == 2 && r5.Logs.Any(l => l.FileName == "notepad_deep.exe"), $"archives={r5.Summary.Archives} scanned={r5.Summary.FilesScanned}");
 
-    // ===== 7. 模型切换 V3.1 =====
+    // ===== 7. 模型切换 V3.2-Max =====
     var r6 = await Run(new ScanRequest
     {
         Mode = ScanMode.Custom,
         CustomPaths = [notepad],
-        ModelId = "v3.1",
+        ModelId = "max",
         Strength = InferenceStrength.Fast,
-        Threshold = 0.994091,
+        Threshold = 0.90,
         EnableEntropy = true,
         EnableOverlay = false,
         EnableArchive = false,
         ShowClean = true
     });
-    Check("V3.1 模型可切换并推理", LocalScanner.Instance.ActiveModelFileName == "availtr_v3.1_ultra.onnx" && r6.Summary.FilesScanned == 1 && r6.Findings.Count == 1, $"active={LocalScanner.Instance.ActiveModelFileName} score={r6.Findings.FirstOrDefault()?.Score:0.000000}");
+    Check("V3.2-Max 模型可切换并推理", LocalScanner.Instance.ActiveModelFileName == "availtr_v3.2_max.onnx" && r6.Summary.FilesScanned == 1 && r6.Findings.Count == 1, $"active={LocalScanner.Instance.ActiveModelFileName} score={r6.Findings.FirstOrDefault()?.Score:0.000000}");
 
-    // 切回默认
-    LocalScanner.Instance.Configure("availtr_v3.2_ultra.onnx", 1);
+    // 切回默认（V3.2-Speedy）
+    LocalScanner.Instance.Configure("availtr_v3.2_speedy.onnx", 1);
 
     // ===== 8. 智能扫描范围 =====
     var roots = ScanEngine.GetSmartRoots();

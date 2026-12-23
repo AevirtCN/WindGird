@@ -26,7 +26,7 @@
 
             <StackPanel Grid.Column="0" Spacing="3">
                 <TextBlock Text="安全扫描" Style="{StaticResource PageTitle}" />
-                <TextBlock Text="本地 Availtr 模型 · 多线程引擎 · 压缩包解包 / 数据叠加 / 熵值检测，文件不会离开这台电脑。"
+                <TextBlock Text="本地 Availtr V3.2 模型 · 多线程引擎 · 压缩包解包 / 数据叠加 / 熵值检测，文件不会离开这台电脑。"
                            Style="{StaticResource PageSubtitle}" />
             </StackPanel>
 

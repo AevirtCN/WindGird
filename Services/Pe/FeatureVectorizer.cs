@@ -107,9 +107,8 @@ public static class FeatureVectorizer
         var o2 = o + 25;
         (double Value, double Scale)[] numFields =
         [
-            // 训练侧 extract_ember 的 magic 是字符串（"PE32"/"PE32+"），喂进 _log 时按 0 处理，
-            // 所以这一维在训练集里恒为 0。跟着写 0，别用数值换算。
-            (0.0, 1000.0),
+            // EMBER2024 官方记录的 optional.magic 是数值（0x10B=267 / 0x20B=523）。
+            (MagicValue(opt.Magic), 1000.0),
             (opt.MajorImageVersion, 20.0), (opt.MinorImageVersion, 20.0),
             (opt.MajorLinkerVersion, 50.0), (opt.MinorLinkerVersion, 50.0),
             (opt.MajorOperatingSystemVersion, 20.0), (opt.MinorOperatingSystemVersion, 20.0),
@@ -217,7 +216,8 @@ public static class FeatureVectorizer
         // num_certs 取 0/1、no_countersigner 跟它一致，链深/时间等一律 0。
         // record 里仍然保留真实解析结果给界面展示，但特征必须按训练口径写。
         o = OffAuth;
-        var hasSignature = rec.DataDirectories.Count > 4 && rec.DataDirectories[4].Size > 0 ? 1.0 : 0.0;
+        // DataDirectories[0] 是 has_relocs 字典，第 5 个目录（下标 5）才是 SECURITY。
+        var hasSignature = rec.DataDirectories.Count > 5 && rec.DataDirectories[5].Size > 0 ? 1.0 : 0.0;
         v[o + 0] = Clamp(hasSignature / 8.0);
         v[o + 1] = 0f;
         v[o + 2] = 0f;

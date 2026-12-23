@@ -23,7 +23,7 @@ public sealed partial class OverviewViewModel : ObservableObject
     private Brush realtimeBrush = VerdictPalette.Neutral;
 
     [ObservableProperty]
-    private string modelText = "Availtr V3.2-Ultra";
+    private string modelText = "Availtr V3.2-Speedy";
 
     [ObservableProperty]
     private string strengthText = "推理强度：均衡";

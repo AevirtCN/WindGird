@@ -57,7 +57,7 @@
                             </Border>
                             <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="WindGird Plus" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
-                                <TextBlock Text="首次配置 · V1.1.5" FontSize="10.5" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                                <TextBlock Text="首次配置 · V1.2.0" FontSize="10.5" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
                             </StackPanel>
                         </StackPanel>
 
@@ -394,7 +394,7 @@
                                                 </StackPanel>
                                             </Grid>
                                             <TextBlock Style="{StaticResource HintText}" Margin="0,8,0,0"
-                                                       Text="模型输出恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2 的推荐工作点。" />
+                                                       Text="模型输出恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2-Speedy 的推荐工作点。" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>

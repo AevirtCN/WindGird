@@ -11,7 +11,7 @@ namespace WindGird.UI.Services;
 /// <summary>进程内的扫描器：PE 特征提取 + ONNX Runtime 推理。不再依赖任何外部服务。</summary>
 public sealed class LocalScanner : IDisposable
 {
-    public const string ModelFileName = "availtr_v3.2_ultra.onnx";
+    public const string ModelFileName = "availtr_v3.2_speedy.onnx";
 
     /// <summary>
     /// 允许用环境变量临时换模型（回归对比 V3.1 / V3.2 用），不影响发布产物。
@@ -85,7 +85,7 @@ public sealed class LocalScanner : IDisposable
         }
     }
 
-    /// <summary>当前已加载的模型文件名（如 availtr_v3.2_ultra.onnx）。</summary>
+    /// <summary>当前已加载的模型文件名（如 availtr_v3.2_speedy.onnx）。</summary>
     public string ActiveModelFileName
     {
         get

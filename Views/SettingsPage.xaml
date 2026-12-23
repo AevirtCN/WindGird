@@ -128,7 +128,7 @@
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Text="切换模型时会自动把判定阈值改成该模型的推荐工作点（V3.2 → 0.90，V3.1 → 0.994091），点“保存设置”生效。扫描页也可以单独切换模型与强度，两处保持同步。"
+                    <TextBlock Text="切换模型时会自动把判定阈值改成该模型的推荐工作点（V3.2 全系与 M1 默认均为 0.90），点“保存设置”生效。扫描页也可以单独切换模型与强度，两处保持同步。"
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -192,7 +192,7 @@
                                SpinButtonPlacementMode="Inline"
                                Value="{x:Bind ViewModel.Threshold, Mode=TwoWay}" />
 
-                    <TextBlock Text="模型输出的是恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2 在 800 个真实系统 PE 上误报 0.25%、同时保持 theZoo 96.5% 检出的工作点；调低会更敏感、误报也会变多，调高更保守。"
+                    <TextBlock Text="模型输出的是恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2-Speedy 在 3,454 个真实 Windows 系统 PE（.NET 程序集 / 原生 DLL）上零误报、EMBER 良性切片误报约 0.1% 的工作点；调低会更敏感、误报也会变多，调高更保守。"
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -482,11 +482,11 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.1.5 Beta 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.2.0 Beta 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Availtr V3.2-Ultra（可选 V3.1-Ultra）· 1,537 维输入 · 1,974,529 参数" FontSize="12" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Availtr V3.2 全系 + M1（默认 V3.2-Speedy）· 1,537 维输入 · 1,974,529 参数" FontSize="12" />
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="推理后端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

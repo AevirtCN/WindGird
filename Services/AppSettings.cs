@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WindGird.UI.Services.Engine;
 
 namespace WindGird.UI.Services;
 
@@ -9,7 +10,7 @@ public sealed class AppSettingsData
     /// <summary>单次扫描的超时（秒）。超过后取消本次推理。</summary>
     public int TimeoutSeconds { get; set; } = 60;
 
-    /// <summary>判定阈值。默认取 V3.2 在真实系统 PE 上 FPR=0.25% 的工作点。</summary>
+    /// <summary>判定阈值。默认 0.90：V3.2-Speedy 在 3,454 个真实系统 PE 上零误报的工作点。</summary>
     public double MaliciousThreshold { get; set; } = 0.90;
 
     /// <summary>
@@ -47,8 +48,8 @@ public sealed class AppSettingsData
     /// <summary>扫描页右侧实时推理日志（默认开启）。也可以在扫描页手动折叠。</summary>
     public bool LiveLogEnabled { get; set; } = true;
 
-    /// <summary>当前扫描使用的模型代号：v3.2 / v3.1。</summary>
-    public string ModelId { get; set; } = "v3.2";
+    /// <summary>当前扫描使用的模型代号，见 ModelCatalog.Models（V1.2.0 默认 speedy）。</summary>
+    public string ModelId { get; set; } = "speedy";
 
     /// <summary>推理强度：0 轻量 / 1 均衡 / 2 深度。</summary>
     public int InferenceStrength { get; set; } = 1;
@@ -147,12 +148,26 @@ public static class AppSettings
             Current = new AppSettingsData();
         }
 
-        // 换模型（V3.1 → V3.2）时把旧阈值迁到新模型的默认工作点：
-        // 旧默认 0.994091 套在 V3.2 上会让检出率从 96% 掉到 85%，白白浪费模型提升。
-        if (!string.Equals(Current.ModelTag, CurrentModelTag, StringComparison.Ordinal))
+        // 换模型目录（V1.1.5 → V1.2.0：两模型 → V3.2 全系 + M1）时：
+        // 1) 旧 ModelId 迁移到新目录里的同款模型（v3.2 → ultra，已下架的 v3.1 → ultra）；
+        // 2) 阈值迁到该模型在新目录里的推荐工作点（旧 0.994091 等量纲不通用）。
+        var tagChanged = !string.Equals(Current.ModelTag, CurrentModelTag, StringComparison.Ordinal);
+        if (tagChanged)
         {
-            Current.MaliciousThreshold = new AppSettingsData().MaliciousThreshold;
+            var migrated = ModelCatalog.MigrateLegacyId(Current.ModelId);
+            if (migrated is not null)
+            {
+                Current.ModelId = migrated;
+            }
+
             Current.ModelTag = CurrentModelTag;
+        }
+
+        Normalize();
+
+        if (tagChanged)
+        {
+            Current.MaliciousThreshold = ModelCatalog.Get(Current.ModelId).DefaultThreshold;
             try
             {
                 SaveQuietly();
@@ -162,16 +177,10 @@ public static class AppSettings
                 // 写盘失败不影响本次运行
             }
         }
-        else if (string.IsNullOrEmpty(Current.ModelTag))
-        {
-            Current.ModelTag = CurrentModelTag;
-        }
-
-        Normalize();
     }
 
-    /// <summary>当前随程序分发的模型代号；换模型时同步改这里。</summary>
-    public const string CurrentModelTag = "v3.2";
+    /// <summary>当前随程序分发的模型目录代号；换模型目录时同步改这里。</summary>
+    public const string CurrentModelTag = "v1.2";
 
     private static void SaveQuietly()
     {
@@ -211,9 +220,15 @@ public static class AppSettings
             c.ModelTag = CurrentModelTag;
         }
 
-        if (c.ModelId is not ("v3.2" or "v3.1"))
+        var legacyId = ModelCatalog.MigrateLegacyId(c.ModelId);
+        if (legacyId is not null)
         {
-            c.ModelId = "v3.2";
+            c.ModelId = legacyId;
+        }
+
+        if (!ModelCatalog.IsKnownId(c.ModelId))
+        {
+            c.ModelId = ModelCatalog.Default.Id;
         }
 
         c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);

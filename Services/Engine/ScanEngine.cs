@@ -28,7 +28,7 @@ public sealed class ScanRequest
     public ScanMode Mode { get; init; } = ScanMode.Smart;
     public List<string> CustomPaths { get; init; } = [];
     public List<string> Drives { get; init; } = [];
-    public string ModelId { get; init; } = "v3.2";
+    public string ModelId { get; init; } = "speedy";
     public InferenceStrength Strength { get; init; } = InferenceStrength.Balanced;
     public double Threshold { get; init; } = 0.90;
     public bool EnableOverlay { get; init; } = true;

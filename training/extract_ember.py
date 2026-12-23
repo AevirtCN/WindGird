@@ -17,22 +17,35 @@ from features import featurize, FEATURE_DIM  # 工程原版，保证向量口径
 
 MAX_BYTES = 32 * 1024 * 1024
 
-CHAR_COFF = ["RELOCS_STRIPPED", "EXECUTABLE_IMAGE", "LINE_NUMS_STRIPPED", "LOCAL_SYMS_STRIPPED",
-             "AGGRESSIVE_WS_TRIM", "LARGE_ADDRESS_AWARE", "BYTES_REVERSED_LO", "32BIT_MACHINE",
-             "DEBUG_STRIPPED", "REMOVABLE_RUN_FROM_SWAP", "NET_RUN_FROM_SWAP", "SYSTEM",
-             "DLL", "UP_SYSTEM_ONLY", "BYTES_REVERSED_HI"]
+# COFF characteristics 按真实位掩码映射（0x0040 为保留位），与 EMBER2024 官方记录一致
+CHAR_COFF = [(0x0001, "RELOCS_STRIPPED"), (0x0002, "EXECUTABLE_IMAGE"), (0x0004, "LINE_NUMS_STRIPPED"),
+             (0x0008, "LOCAL_SYMS_STRIPPED"), (0x0010, "AGGRESSIVE_WS_TRIM"), (0x0020, "LARGE_ADDRESS_AWARE"),
+             (0x0080, "BYTES_REVERSED_LO"), (0x0100, "32BIT_MACHINE"), (0x0200, "DEBUG_STRIPPED"),
+             (0x0400, "REMOVABLE_RUN_FROM_SWAP"), (0x0800, "NET_RUN_FROM_SWAP"), (0x1000, "SYSTEM"),
+             (0x2000, "DLL"), (0x4000, "UP_SYSTEM_ONLY"), (0x8000, "BYTES_REVERSED_HI")]
 
-DLL_CHAR = ["HIGH_ENTROPY_VA", "DYNAMIC_BASE", "FORCE_INTEGRITY", "NX_COMPAT", "NO_ISOLATION",
-            "NO_SEH", "NO_BIND", "APPCONTAINER", "WDM_DRIVER", "GUARD_CF", "TERMINAL_SERVER_AWARE"]
+# DllCharacteristics 的位偏移是 0x0020 起（不是 1<<0），必须用真实位掩码
+DLL_CHAR = [(0x0020, "HIGH_ENTROPY_VA"), (0x0040, "DYNAMIC_BASE"), (0x0080, "FORCE_INTEGRITY"),
+            (0x0100, "NX_COMPAT"), (0x0200, "NO_ISOLATION"), (0x0400, "NO_SEH"), (0x0800, "NO_BIND"),
+            (0x1000, "APPCONTAINER"), (0x2000, "WDM_DRIVER"), (0x4000, "GUARD_CF"),
+            (0x8000, "TERMINAL_SERVER_AWARE")]
 
-SEC_CHAR = [(0x00000020, "MEM_CNT_CODE"), (0x00000040, "MEM_CNT_INITIALIZED_DATA"),
-            (0x00000080, "MEM_CNT_UNINITIALIZED_DATA"), (0x00000200, "MEM_LNK_INFO"),
-            (0x00000800, "MEM_LNK_REMOVE"), (0x00001000, "MEM_LNK_COMDAT"),
-            (0x00008000, "MEM_GPREL"), (0x00020000, "MEM_MEM16BIT"), (0x00040000, "MEM_LOCKED"),
-            (0x00080000, "MEM_PRELOAD"), (0x01000000, "MEM_LNK_NRELOC_OVFL"),
+# 节区属性名与 EMBER2024 官方记录一致（CNT_CODE / CNT_INITIALIZED_DATA ...，无 MEM_ 前缀）
+SEC_CHAR = [(0x00000001, "TYPE_NOLOAD"), (0x00000020, "CNT_CODE"), (0x00000040, "CNT_INITIALIZED_DATA"),
+            (0x00000080, "CNT_UNINITIALIZED_DATA"), (0x00000200, "LNK_INFO"),
+            (0x00000800, "LNK_REMOVE"), (0x00001000, "LNK_COMDAT"),
+            (0x00008000, "GPREL"), (0x00020000, "MEM_PURGEABLE"), (0x00040000, "MEM_LOCKED"),
+            (0x00080000, "MEM_PRELOAD"), (0x01000000, "LNK_OVER"),
             (0x02000000, "MEM_DISCARDABLE"), (0x04000000, "MEM_NOT_CACHED"),
             (0x08000000, "MEM_NOT_PAGED"), (0x10000000, "MEM_SHARED"),
             (0x20000000, "MEM_EXECUTE"), (0x40000000, "MEM_READ"), (0x80000000, "MEM_WRITE")]
+ALIGN_NAMES = ["ALIGN_1BYTES", "ALIGN_2BYTES", "ALIGN_4BYTES", "ALIGN_8BYTES", "ALIGN_16BYTES",
+               "ALIGN_32BYTES", "ALIGN_64BYTES", "ALIGN_128BYTES", "ALIGN_256BYTES", "ALIGN_512BYTES",
+               "ALIGN_1024BYTES", "ALIGN_2048BYTES", "ALIGN_4096BYTES", "ALIGN_8192BYTES", "ALIGN_MASK"]
+
+# 官方 datadirectories 前 16 个数据目录名（第 0 项是 has_relocs 字典）
+DDIR_NAMES = ["EXPORT", "IMPORT", "RESOURCE", "EXCEPTION", "SECURITY", "BASERELOC", "DEBUG", "COPYRIGHT",
+              "GLOBALPTR", "TLS", "LOAD_CONFIG", "BOUND_IMPORT", "IAT", "DELAY_IMPORT", "COM_DESCRIPTOR", "RESERVED"]
 
 MACHINE = {0x8664: "AMD64", 0x14C: "I386", 0xAA64: "ARM64", 0x1C0: "ARM", 0x1C4: "ARMNT",
            0x200: "IA64", 0x0: "UNKNOWN"}
@@ -42,21 +55,40 @@ SUBSYS = {1: "NATIVE", 2: "WINDOWS_GUI", 3: "WINDOWS_CUI", 5: "OS2_CUI", 7: "POS
           12: "EFI_RUNTIME_DRIVER", 13: "EFI_ROM", 14: "XBOX", 16: "WINDOWS_BOOT_APPLICATION"}
 
 ALLSTR = re.compile(rb"[\x20-\x7f]{5,}")
+# 字符串关键词计数：键名必须与 EMBER2024 官方记录 strings.string_counts 一致
 STR_PATTERNS = {
-    "url": re.compile(rb"https?://", re.I),
-    "path": re.compile(rb"[a-z]:\\\\", re.I),
-    "registry": re.compile(rb"HKEY_"),
-    "mz": re.compile(rb"MZ"),
-    "dll": re.compile(rb"\.dll", re.I),
-    "exe": re.compile(rb"\.exe", re.I),
-    "cmd": re.compile(rb"cmd\.exe", re.I),
-    "powershell": re.compile(rb"powershell", re.I),
-    "temp": re.compile(rb"%temp%|\\temp\\", re.I),
-    "appdata": re.compile(rb"appdata", re.I),
-    "base64": re.compile(rb"base64", re.I),
-    "socket": re.compile(rb"WSAStartup|socket|connect", re.I),
-    "crypto": re.compile(rb"CryptEncrypt|CryptDecrypt|Rijndael|AES", re.I),
-    "inject": re.compile(rb"VirtualAllocEx|WriteProcessMemory|CreateRemoteThread", re.I),
+    "btc_wallet": re.compile(rb"bc1[a-zA-HJ-NP-Z0-9]{25,39}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}"),
+    "cache": re.compile(rb"cache", re.I),
+    "connect": re.compile(rb"connect", re.I),
+    "cookie": re.compile(rb"cookie", re.I),
+    "debug": re.compile(rb"debug", re.I),
+    "decode": re.compile(rb"decode", re.I),
+    "delete": re.compile(rb"delete", re.I),
+    "directory": re.compile(rb"director", re.I),
+    "disk": re.compile(rb"disk", re.I),
+    "dos_msg": re.compile(rb"cannot be run in DOS mode", re.I),
+    "encode": re.compile(rb"encode", re.I),
+    "enum": re.compile(rb"enum", re.I),
+    "environment": re.compile(rb"environment", re.I),
+    "exit": re.compile(rb"exit", re.I),
+    "file": re.compile(rb"file", re.I),
+    "http://": re.compile(rb"http://", re.I),
+    "install": re.compile(rb"install", re.I),
+    "internet": re.compile(rb"internet", re.I),
+    "ipv4_addr": re.compile(rb"(?:\d{1,3}\.){3}\d{1,3}"),
+    "memory": re.compile(rb"memory", re.I),
+    "module": re.compile(rb"module", re.I),
+    "mutex": re.compile(rb"mutex", re.I),
+    "password": re.compile(rb"password", re.I),
+    "privilege": re.compile(rb"privilege", re.I),
+    "process": re.compile(rb"process", re.I),
+    "resource": re.compile(rb"resource", re.I),
+    "security": re.compile(rb"security", re.I),
+    "service": re.compile(rb"service", re.I),
+    "system": re.compile(rb"system", re.I),
+    "thread": re.compile(rb"thread", re.I),
+    "token": re.compile(rb"token", re.I),
+    "url": re.compile(rb"https?://|www\.", re.I),
 }
 
 
@@ -168,13 +200,13 @@ def build_record(path):
                 "number_of_symbols": int(fh.NumberOfSymbols),
                 "sizeof_optional_header": int(fh.SizeOfOptionalHeader),
                 "pointer_to_symbol_table": int(fh.PointerToSymbolTable),
-                "characteristics": [name for i, name in enumerate(CHAR_COFF) if fh.Characteristics & (1 << i)],
+                "characteristics": [n for bit, n in CHAR_COFF if fh.Characteristics & bit],
             })
-            magic = "PE32_PLUS" if oh.Magic == 0x20B else "PE32"
+            magic = int(oh.Magic)  # 官方为整数：0x20B=523(PE32+) / 0x10B=267(PE32)
             hdr["optional"].update({
                 "magic": magic,
                 "subsystem": SUBSYS.get(int(oh.Subsystem), "UNKNOWN"),
-                "dll_characteristics": [n for i, n in enumerate(DLL_CHAR) if oh.DllCharacteristics & (1 << i)],
+                "dll_characteristics": [n for bit, n in DLL_CHAR if oh.DllCharacteristics & bit],
                 "major_image_version": int(oh.MajorImageVersion), "minor_image_version": int(oh.MinorImageVersion),
                 "major_linker_version": int(oh.MajorLinkerVersion), "minor_linker_version": int(oh.MinorLinkerVersion),
                 "major_operating_system_version": int(oh.MajorOperatingSystemVersion),
@@ -202,8 +234,11 @@ def build_record(path):
             ep = int(oh.AddressOfEntryPoint)
             max_end = 0
             for s in pe.sections:
-                name = s.Name.rstrip(b"\x00").decode("latin-1", "ignore")
+                name = s.Name.rstrip(b"\x00").decode("latin-1", "ignore").lower()
                 props = [n for bit, n in SEC_CHAR if s.Characteristics & bit]
+                al = s.Characteristics & 0x00F00000
+                if al:
+                    props.append(ALIGN_NAMES[min(al >> 20, 15) - 1])
                 sections.append({
                     "name": name,
                     "size_ratio": min(s.SizeOfRawData / max(size, 1), 1.0),
@@ -228,8 +263,14 @@ def build_record(path):
                            "entropy": shannon(ovc)}
 
             # data directories
-            for d in oh.DATA_DIRECTORY[:16]:
-                dds.append({"size": int(d.Size), "has_relocs": 0, "has_dynamic_relocs": 0})
+            # 官方布局：第 0 项是 has_relocs 字典，其后 16 项才是 16 个数据目录
+            reloc_sz = int(oh.DATA_DIRECTORY[5].Size)
+            has_relocs = 1 if reloc_sz > 0 else 0
+            has_dyn = 1 if (has_relocs and (oh.DllCharacteristics & 0x0040)) else 0
+            dds.append({"has_relocs": has_relocs, "has_dynamic_relocs": has_dyn})
+            for di, d in enumerate(oh.DATA_DIRECTORY[:16]):
+                dds.append({"name": DDIR_NAMES[di] if di < len(DDIR_NAMES) else "UNKNOWN",
+                            "size": int(d.Size), "virtual_address": int(d.VirtualAddress)})
 
             # rich header
             try:

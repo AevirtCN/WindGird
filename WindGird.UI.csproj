@@ -9,10 +9,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 程序图标（EXE 资源 + 任务栏/标题栏） -->
     <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.1.5</Version>
-    <AssemblyVersion>1.1.5.0</AssemblyVersion>
-    <FileVersion>1.1.5.0</FileVersion>
-    <InformationalVersion>1.1.5 Beta 公测版</InformationalVersion>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <InformationalVersion>1.2.0 Beta 公测版</InformationalVersion>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
 
@@ -50,8 +50,12 @@
     <Content Include="native\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 
     <!-- 模型随程序分发：构建时复制到输出目录的 Assets 下 -->
+    <Content Include="training\checkpoints\availtr_v3.2_speedy.onnx" Link="Assets\availtr_v3.2_speedy.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="training\checkpoints\availtr_v3.2_max.onnx" Link="Assets\availtr_v3.2_max.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="training\checkpoints\availtr_v3.2_turbo.onnx" Link="Assets\availtr_v3.2_turbo.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="training\checkpoints\availtr_m1.onnx" Link="Assets\availtr_m1.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="training\checkpoints\availtr_v3.2_ultra.onnx" Link="Assets\availtr_v3.2_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="training\checkpoints\availtr_v3.1_ultra.onnx" Link="Assets\availtr_v3.1_ultra.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="training\checkpoints\availtr_v3.2.onnx" Link="Assets\availtr_v3.2.onnx" CopyToOutputDirectory="PreserveNewest" />
     <!-- 内嵌 7-Zip 内核：主程序解包扫描、安装器解压载荷共用同一份二进制 -->
     <Content Include="Installer\Assets\7z.exe" Link="Assets\7z.exe" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Installer\Assets\7z.dll" Link="Assets\7z.dll" CopyToOutputDirectory="PreserveNewest" />

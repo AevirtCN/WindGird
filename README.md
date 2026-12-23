@@ -1,14 +1,32 @@
-# WindGird Plus 1.1.5 Beta 公测版
+# WindGird Plus 1.2.0 Beta 公测版
 
 ![概览](docs/screenshots/app-overview.png)
 
 WindGird Plus 是一个本地恶意软件扫描客户端：**PE 特征提取、模型推理与深度检测全部在 C# 进程内完成**，不需要 Python，也不依赖云端沙箱。扫描、隔离、信任区与历史记录默认只保存在本机 `%LOCALAPPDATA%\WindGird`。
 
-当前版本：**1.1.5 Beta 公测版**（版本号以 1.0 为基线，按 `1.0.x`、`1.1.x`、`1.2.x` 递增）。
+当前版本：**1.2.0 Beta 公测版**（版本号以 1.0 为基线，按 `1.0.x`、`1.1.x`、`1.2.x` 递增）。
+
+### V1.2.0 更新要点
+
+- **模型目录从 2 个扩到 6 个**：默认切到 `Availtr V3.2-Speedy`，新增 `V3.2-Max`、`V3.2-Turbo`、`M1`、`V3.2-Ultra`、`V3.2`；`V3.1-Ultra` 因 32 位 PE 误报过高（~11.5% @0.90）已下架。
+- **旧配置自动迁移**：V1.1.5 的 `ModelId=v3.2` 映射到 `V3.2-Ultra`，`v3.1` 映射到 `V3.2-Ultra`，阈值自动重置为该模型推荐工作点（0.90）。
+- **模型选型依据（2026-12-21 误报审计）**：
+
+| 模型 | 文件 | AUC | TPR@FPR=1e-3 | 真实 PE 误报（3,454） | EMBER 良性误报 @0.90 |
+|---|---|---|---|---|---|
+| V3.2-Speedy（默认） | `availtr_v3.2_speedy.onnx` | 0.99937 | 94.21% | 0 | 0.11%–0.15% |
+| V3.2-Max | `availtr_v3.2_max.onnx` | 0.99720 | 82.55% | 0 | 0.21%–0.46% |
+| V3.2-Turbo | `availtr_v3.2_turbo.onnx` | 0.99500 | 89.80% | 0 | 0.10%–0.17% |
+| M1 | `availtr_m1.onnx` | 0.98271 | 82.05% | 0 | 0.19%–0.21% |
+| V3.2-Ultra | `availtr_v3.2_ultra.onnx` | 0.99662 | 79.06% | 0 | 0.14%–0.47% |
+| V3.2 | `availtr_v3.2.onnx` | 0.99593 | 78.15% | 0 | 0.58%–0.65% |
+
+- **PE 特征口径修正**：对齐 EMBER2024 官方记录 —— COFF / DLL 特性位按真实位掩码映射、节区属性使用 `CNT_CODE` 等官方命名并补齐对齐位、数据目录首位补 `has_relocs`、PE magic 按数值参与特征、节区/入口名小写化；`training/extract_ember.py` 同步修正。
+- 完整审计报告见模型仓库 `docs/FP_AUDIT_2026-12-21.md`。
 
 ## 主要能力
 
-- **检测模型**：默认 `Availtr V3.2-Ultra`（置信阈值 0.90），可切换 `Availtr V3.1-Ultra`（阈值自动切到 0.994091）；1,537 维 PE 特征向量，ONNX Runtime 1.20.1 CPU 推理。
+- **检测模型**：内置 6 个 Availtr 模型 —— 默认 `Availtr V3.2-Speedy`，可切换 `V3.2-Max` / `V3.2-Turbo` / `M1` / `V3.2-Ultra` / `V3.2`（阈值均为 0.90，切换模型时自动套用该模型推荐阈值）；1,537 维 PE 特征向量，ONNX Runtime 1.20.1 CPU 推理。
 - **扫描模式**：智能扫描、全盘扫描、自定义扫描、右键菜单「用 WindGird 扫描」。
 - **深度检测**：内嵌 7-Zip 解包（均衡 1 层 / 深度 2 层）、图片 / PDF / Office 叠加数据与内嵌 PE、宏与 PDF 主动内容、熵值检测、沙箱行为复核。
 - **发布者签名信任**：仅放行两类文件——微软签名（含系统目录签名）和本程序钉死证书指纹的签名；第三方签名、无签名或校验失败的文件仍走模型判定。
@@ -72,9 +90,20 @@ WindGird/
 模型权重与训练检查点单独维护在：
 
 - Gitee：<https://gitee.com/aevirtcn/windgird-model>
-- GitHub 镜像：<https://github.com/AevirtCN/WindGird-Features>
+- GitHub 镜像：<https://github.com/AevirtCN/windgird-model>
 
-将模型仓库中的 `availtr_v3.2_ultra.onnx`、`availtr_v3.1_ultra.onnx` 放入 `training/checkpoints/` 后即可从源码构建（构建时会复制到输出目录的 `Assets/`）。
+（样本共享仓库为另一个仓库：<https://github.com/AevirtCN/WindGird-Features>）
+
+将模型仓库中的 6 个 ONNX 放入 `training/checkpoints/` 后即可从源码构建（构建时会复制到输出目录的 `Assets/`）：
+
+```
+availtr_v3.2_speedy.onnx   # 默认
+availtr_v3.2_max.onnx
+availtr_v3.2_turbo.onnx
+availtr_m1.onnx
+availtr_v3.2_ultra.onnx
+availtr_v3.2.onnx
+```
 
 ## 构建
 
@@ -96,7 +125,7 @@ dotnet run --project tools\scan-harness\ScanHarness.csproj -c Release
 
 ## 使用说明
 
-1. 运行 Release 附件中的 `WindGirdPlusSetup-v1.1.5-Beta.exe`，按向导完成安装；安装包会安装本机根证书、桌面与开始菜单快捷方式、右键菜单和系统卸载项。
+1. 运行 Release 附件中的 `WindGirdPlusSetup-v1.2.0-Beta.exe`，按向导完成安装；安装包会安装本机根证书、桌面与开始菜单快捷方式、右键菜单和系统卸载项。
 2. 首次启动进入 OOBE，按需开启实时防护、模型强度、外观与样本上传授权。
 3. 在「扫描」页选择智能 / 全盘 / 自定义扫描；在「隔离区」查看与还原被隔离文件；在「信任区」管理按哈希放行的文件。
 4. 需要贡献样本时，先在设置中同意上传并绑定 GitHub / Gitee 账户，再在扫描结果或隔离区点击「提交样本」。

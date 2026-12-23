@@ -225,7 +225,7 @@ public static class PeExtractor
                 break;
             }
 
-            var name = ReadName(data, s, 8);
+            var name = ReadName(data, s, 8).ToLowerInvariant();
             var vsize = BitConverter.ToUInt32(data, s + 8);
             var vaddr = BitConverter.ToUInt32(data, s + 12);
             var rawSize = BitConverter.ToUInt32(data, s + 16);
@@ -425,7 +425,18 @@ public static class PeExtractor
     private static List<DataDirInfo> ParseDataDirectories(byte[] d, int opt, int magic)
     {
         var baseOff = magic == 0x20b ? opt + 112 : opt + 96;
-        var list = new List<DataDirInfo>();
+        var dllChars = opt + 72 <= d.Length ? BitConverter.ToUInt16(d, opt + 70) : (ushort)0;
+
+        // 与 EMBER2024 官方记录布局一致：第 0 项是 {has_relocs, has_dynamic_relocs} 字典，
+        // 其后 16 项才是 16 个数据目录（features.py 只读 size，对齐偏移不能错位）。
+        var relocSize = baseOff + 5 * 8 + 8 <= d.Length ? BitConverter.ToUInt32(d, baseOff + 5 * 8 + 4) : 0u;
+        var hasRelocs = relocSize > 0 ? 1 : 0;
+        var hasDynamic = hasRelocs != 0 && (dllChars & 0x0040) != 0 ? 1 : 0;
+
+        var list = new List<DataDirInfo>
+        {
+            new() { HasRelocs = hasRelocs, HasDynamicRelocs = hasDynamic }
+        };
 
         for (var i = 0; i < 16; i++)
         {
@@ -433,12 +444,8 @@ public static class PeExtractor
             var size = p + 8 <= d.Length ? BitConverter.ToUInt32(d, p + 4) : 0u;
             var rva = p + 8 <= d.Length ? BitConverter.ToUInt32(d, p) : 0u;
 
-            // 训练侧 extract_ember 把 has_relocs / has_dynamic_relocs 固定写 0，
-            // 这里跟着写 0，别"聪明地"去算真实重定位——那只会让特征对不上。
-            var item = new DataDirInfo { Size = size };
-
             _ = rva;
-            list.Add(item);
+            list.Add(new DataDirInfo { Size = size });
         }
 
         return list;
@@ -822,46 +829,54 @@ public static class PeExtractor
     };
 
     /// <summary>
-    /// COFF characteristics 的位名表。刻意照抄训练侧 extract_ember.CHAR_COFF 的
-    /// enumerate 顺序（它比标准位定义整体前移了一位），因为模型是照这个口径训的，
-    /// 改成"标准"反而会让特征错位。
+    /// COFF characteristics：按 PE/COFF 规范的真实位掩码映射（0x0040 为保留位，不映射）。
+    /// 名称与 EMBER2024 官方记录 header.coff.characteristics 一致。
     /// </summary>
-    private static readonly string[] CharCoff =
+    private static readonly (ushort Bit, string Name)[] CoffChar =
     [
-        "RELOCS_STRIPPED", "EXECUTABLE_IMAGE", "LINE_NUMS_STRIPPED", "LOCAL_SYMS_STRIPPED",
-        "AGGRESSIVE_WS_TRIM", "LARGE_ADDRESS_AWARE", "BYTES_REVERSED_LO", "32BIT_MACHINE",
-        "DEBUG_STRIPPED", "REMOVABLE_RUN_FROM_SWAP", "NET_RUN_FROM_SWAP", "SYSTEM",
-        "DLL", "UP_SYSTEM_ONLY", "BYTES_REVERSED_HI"
+        (0x0001, "RELOCS_STRIPPED"), (0x0002, "EXECUTABLE_IMAGE"), (0x0004, "LINE_NUMS_STRIPPED"),
+        (0x0008, "LOCAL_SYMS_STRIPPED"), (0x0010, "AGGRESSIVE_WS_TRIM"), (0x0020, "LARGE_ADDRESS_AWARE"),
+        (0x0080, "BYTES_REVERSED_LO"), (0x0100, "32BIT_MACHINE"), (0x0200, "DEBUG_STRIPPED"),
+        (0x0400, "REMOVABLE_RUN_FROM_SWAP"), (0x0800, "NET_RUN_FROM_SWAP"), (0x1000, "SYSTEM"),
+        (0x2000, "DLL"), (0x4000, "UP_SYSTEM_ONLY"), (0x8000, "BYTES_REVERSED_HI")
     ];
 
-    /// <summary>同上，照抄 extract_ember.DLL_CHAR（从 bit0 起算）。</summary>
-    private static readonly string[] DllCharNames =
+    /// <summary>DllCharacteristics：真实位掩码（0x0020 起），与 EMBER2024 官方记录一致。</summary>
+    private static readonly (ushort Bit, string Name)[] DllCharNames =
     [
-        "HIGH_ENTROPY_VA", "DYNAMIC_BASE", "FORCE_INTEGRITY", "NX_COMPAT", "NO_ISOLATION",
-        "NO_SEH", "NO_BIND", "APPCONTAINER", "WDM_DRIVER", "GUARD_CF", "TERMINAL_SERVER_AWARE"
+        (0x0020, "HIGH_ENTROPY_VA"), (0x0040, "DYNAMIC_BASE"), (0x0080, "FORCE_INTEGRITY"),
+        (0x0100, "NX_COMPAT"), (0x0200, "NO_ISOLATION"), (0x0400, "NO_SEH"), (0x0800, "NO_BIND"),
+        (0x1000, "APPCONTAINER"), (0x2000, "WDM_DRIVER"), (0x4000, "GUARD_CF"), (0x8000, "TERMINAL_SERVER_AWARE")
     ];
 
-    /// <summary>照抄 extract_ember.SEC_CHAR：位值 → 名字。</summary>
+    /// <summary>节区属性：EMBER2024 官方命名（CNT_CODE / MEM_EXECUTE ...）。</summary>
     private static readonly (uint Bit, string Name)[] SecChar =
     [
-        (0x00000020, "MEM_CNT_CODE"), (0x00000040, "MEM_CNT_INITIALIZED_DATA"),
-        (0x00000080, "MEM_CNT_UNINITIALIZED_DATA"), (0x00000200, "MEM_LNK_INFO"),
-        (0x00000800, "MEM_LNK_REMOVE"), (0x00001000, "MEM_LNK_COMDAT"),
-        (0x00008000, "MEM_GPREL"), (0x00020000, "MEM_MEM16BIT"), (0x00040000, "MEM_LOCKED"),
-        (0x00080000, "MEM_PRELOAD"), (0x01000000, "MEM_LNK_NRELOC_OVFL"),
-        (0x02000000, "MEM_DISCARDABLE"), (0x04000000, "MEM_NOT_CACHED"),
-        (0x08000000, "MEM_NOT_PAGED"), (0x10000000, "MEM_SHARED"),
-        (0x20000000, "MEM_EXECUTE"), (0x40000000, "MEM_READ"), (0x80000000, "MEM_WRITE")
+        (0x00000001, "TYPE_NOLOAD"), (0x00000020, "CNT_CODE"), (0x00000040, "CNT_INITIALIZED_DATA"),
+        (0x00000080, "CNT_UNINITIALIZED_DATA"), (0x00000200, "LNK_INFO"), (0x00000800, "LNK_REMOVE"),
+        (0x00001000, "LNK_COMDAT"), (0x00008000, "GPREL"), (0x00020000, "MEM_PURGEABLE"),
+        (0x00040000, "MEM_LOCKED"), (0x00080000, "MEM_PRELOAD"), (0x01000000, "LNK_OVER"),
+        (0x02000000, "MEM_DISCARDABLE"), (0x04000000, "MEM_NOT_CACHED"), (0x08000000, "MEM_NOT_PAGED"),
+        (0x10000000, "MEM_SHARED"), (0x20000000, "MEM_EXECUTE"), (0x40000000, "MEM_READ"),
+        (0x80000000, "MEM_WRITE")
+    ];
+
+    /// <summary>节区对齐位（Characteristics &amp; 0x00F00000）对应的官方名称。</summary>
+    private static readonly string[] AlignNames =
+    [
+        "ALIGN_1BYTES", "ALIGN_2BYTES", "ALIGN_4BYTES", "ALIGN_8BYTES", "ALIGN_16BYTES", "ALIGN_32BYTES",
+        "ALIGN_64BYTES", "ALIGN_128BYTES", "ALIGN_256BYTES", "ALIGN_512BYTES", "ALIGN_1024BYTES",
+        "ALIGN_2048BYTES", "ALIGN_4096BYTES", "ALIGN_8192BYTES", "ALIGN_MASK"
     ];
 
     private static List<string> CoffCharacteristics(ushort c)
     {
         var list = new List<string>();
-        for (var i = 0; i < CharCoff.Length; i++)
+        foreach (var (bit, name) in CoffChar)
         {
-            if ((c & (1 << i)) != 0)
+            if ((c & bit) != 0)
             {
-                list.Add(CharCoff[i]);
+                list.Add(name);
             }
         }
 
@@ -871,11 +886,11 @@ public static class PeExtractor
     private static List<string> DllCharacteristics(ushort c)
     {
         var list = new List<string>();
-        for (var i = 0; i < DllCharNames.Length; i++)
+        foreach (var (bit, name) in DllCharNames)
         {
-            if ((c & (1 << i)) != 0)
+            if ((c & bit) != 0)
             {
-                list.Add(DllCharNames[i]);
+                list.Add(name);
             }
         }
 
@@ -893,34 +908,62 @@ public static class PeExtractor
             }
         }
 
+        var al = c & 0x00F00000;
+        if (al != 0)
+        {
+            var idx = (int)(al >> 20);
+            if (idx >= 1 && idx <= 15)
+            {
+                list.Add(AlignNames[idx - 1]);
+            }
+        }
+
         return list;
     }
 
     private static string EntrySection(long entryPoint, byte[] data, int secTable, int count)
     {
-        if (entryPoint <= 0)
-        {
-            return string.Empty;
-        }
-
         var entry = string.Empty;
 
-        for (var i = 0; i < count; i++)
+        if (entryPoint > 0)
         {
-            var s = secTable + i * 40;
-            if (s + 40 > data.Length)
+            for (var i = 0; i < count; i++)
             {
-                break;
+                var s = secTable + i * 40;
+                if (s + 40 > data.Length)
+                {
+                    break;
+                }
+
+                var vsize = BitConverter.ToUInt32(data, s + 8);
+                var vaddr = BitConverter.ToUInt32(data, s + 12);
+
+                // pefile 判定入口所在节时只用到 VirtualSize（不看 SizeOfRawData），
+                // 而且它是"最后一个命中的节胜出"—— 不 break，重叠时后写的覆盖前面的。
+                if (entryPoint >= vaddr && entryPoint < vaddr + Math.Max((long)vsize, 1))
+                {
+                    entry = ReadName(data, s, 8).ToLowerInvariant();
+                }
             }
+        }
 
-            var vsize = BitConverter.ToUInt32(data, s + 8);
-            var vaddr = BitConverter.ToUInt32(data, s + 12);
-
-            // pefile 判定入口所在节时只用到 VirtualSize（不看 SizeOfRawData），
-            // 而且它是"最后一个命中的节胜出"—— 不 break，重叠时后写的覆盖前面的。
-            if (entryPoint >= vaddr && entryPoint < vaddr + Math.Max((long)vsize, 1))
+        if (entry.Length == 0)
+        {
+            // 与 EMBER2024 官方 SectionInfo 一致：入口不在任何节内时回退到第一个可执行节。
+            for (var i = 0; i < count; i++)
             {
-                entry = ReadName(data, s, 8);
+                var s = secTable + i * 40;
+                if (s + 40 > data.Length)
+                {
+                    break;
+                }
+
+                var chars = BitConverter.ToUInt32(data, s + 36);
+                if ((chars & 0x20000000) != 0)
+                {
+                    entry = ReadName(data, s, 8).ToLowerInvariant();
+                    break;
+                }
             }
         }
 

@@ -3,7 +3,7 @@ namespace WindGird.UI.Services.Engine;
 /// <summary>一个可选的本地检测模型。随程序分发的 onnx 都要在这里登记。</summary>
 public sealed class ModelOption
 {
-    public string Id { get; init; } = "v3.2";
+    public string Id { get; init; } = "speedy";
     public string Name { get; init; } = string.Empty;
     public string FileName { get; init; } = string.Empty;
     public string Description { get; init; } = string.Empty;
@@ -41,29 +41,86 @@ public sealed class StrengthOption
 
 public static class ModelCatalog
 {
+    /// <summary>
+    /// V1.2.0 模型目录：以 V3.2 世代为主力（Speedy 默认），保留 V3.2 Max / Turbo / Ultra / 基础版 与 M1 供切换。
+    /// 指标来自 2026-12-21 误报审计（fp_results.json）与各模型 best 指标。
+    /// 注：本程序只对 PE 文件做模型推理，PDF 等非 PE 走叠加/熵值/沙箱检测，所以 PDF 误报率不影响此处的选型。
+    /// </summary>
     public static IReadOnlyList<ModelOption> Models { get; } = new[]
     {
         new ModelOption
         {
-            Id = "v3.2",
-            Name = "Availtr V3.2-Ultra",
-            FileName = "availtr_v3.2_ultra.onnx",
-            Description = "当前主力模型。在 V3.1 的基础上做了增量训练，并修正了 C# 与训练侧的特征口径，对加壳、混淆、伪装型 PE 更敏感，同时把系统文件误报压得很低。",
-            Advice = "推荐日常使用。在 800 个真实系统 PE 上误报 0.25%，theZoo 样本检出 96.5%（阈值 0.90）；推理速度与 V3.1 相同。",
-            Metrics = "AUC 0.99964 · 检出 96.48% · 误报 0.25% @0.90",
+            Id = "speedy",
+            Name = "Availtr V3.2-Speedy",
+            FileName = "availtr_v3.2_speedy.onnx",
+            Description = "V3.2 世代默认主力模型。由 Turbo 蒸馏得到，速度与检出兼顾；对真实 Windows 系统 PE（.NET 程序集与原生 DLL）零误报，对加壳、混淆、伪装型 PE 更敏感。",
+            Advice = "推荐日常使用（默认）。阈值 0.90 下：真实系统 PE 3,454 个 0 误报（最高分 0.03），EMBER 良性切片误报 0.11%–0.15%，误报 1e-3 处检出 94.2%。",
+            Metrics = "AUC 0.99937 · TPR@FPR=1e-3 94.21% · EMBER 良性误报 0.15% @0.90",
             DefaultThreshold = 0.90
         },
         new ModelOption
         {
-            Id = "v3.1",
-            Name = "Availtr V3.1-Ultra",
-            FileName = "availtr_v3.1_ultra.onnx",
-            Description = "上一代模型。AUC 0.965，对老式、特征明显的恶意 PE 仍有稳定检出，适合与 V3.2 的结论做对照复核或排障。",
-            Advice = "仅建议用于对比复核。它需要更严格的阈值（0.994091），套用 0.90 会把误报放大到 30% 以上；日常扫描请用 V3.2。",
-            Metrics = "AUC 0.96515 · 检出 68% · 误报 1.0% @0.994091",
-            DefaultThreshold = 0.994091
+            Id = "max",
+            Name = "Availtr V3.2-Max",
+            FileName = "availtr_v3.2_max.onnx",
+            Description = "V3.2 世代 PE 高精度模型（由 Max 初始化续训）。对 PE 结构特征更敏感，适合做二次复核。",
+            Advice = "只建议用于 PE 复核或与 Speedy 对照：0.90 下 EMBER 良性误报 0.21%–0.46%，略高于 Speedy；不要喂 PDF 等非 PE。",
+            Metrics = "AUC 0.99720 · TPR@FPR=1e-3 82.55% · EMBER 良性误报 0.46% @0.90",
+            DefaultThreshold = 0.90
+        },
+        new ModelOption
+        {
+            Id = "turbo",
+            Name = "Availtr V3.2-Turbo",
+            FileName = "availtr_v3.2_turbo.onnx",
+            Description = "V3.2 全模态教师模型（Win64 / Win32 / PDF 混合训练），对 PE 与文档类样本都有覆盖。",
+            Advice = "备选模型。0.90 下 EMBER 良性误报 0.17%，与 Speedy 相当；注意其训练集含 Win64/Win32 验证周，离线指标偏乐观。",
+            Metrics = "AUC 0.99500 · TPR@FPR=1e-3 89.80% · EMBER 良性误报 0.17% @0.90",
+            DefaultThreshold = 0.90
+        },
+        new ModelOption
+        {
+            Id = "m1",
+            Name = "Availtr M1",
+            FileName = "availtr_m1.onnx",
+            Description = "独立架构的轻量模型（M1），训练数据覆盖 PE 与 PDF，打分整体保守。",
+            Advice = "保守模式：阈值 0.90 下 PDF 良性零误报、PE 良性误报 0.19%–0.21%，适合用来复核 Speedy 的告警是否为误报。",
+            Metrics = "AUC 0.98271 · TPR@FPR=1e-3 82.05% · EMBER 良性误报 0.21% @0.90",
+            DefaultThreshold = 0.90
+        },
+        new ModelOption
+        {
+            Id = "ultra",
+            Name = "Availtr V3.2-Ultra",
+            FileName = "availtr_v3.2_ultra.onnx",
+            Description = "V3.2 初代 Ultra，也是旧版 V1.1.5 的默认模型。对 PE 的检出能力仍可用，但同阈值下误报高于 Speedy / Max。",
+            Advice = "沿用旧版习惯时可选；日常优先 Speedy，高精度复核选 Max。阈值 0.90。",
+            Metrics = "AUC 0.99662 · TPR@FPR=1e-3 79.06% · EMBER 良性误报 0.47% @0.90",
+            DefaultThreshold = 0.90
+        },
+        new ModelOption
+        {
+            Id = "v3.2-base",
+            Name = "Availtr V3.2",
+            FileName = "availtr_v3.2.onnx",
+            Description = "V3.2 基础版（未做 Turbo / Speedy 蒸馏），保留用于对照与排障。",
+            Advice = "仅建议作对照参考：同等阈值下误报高于 Speedy / Max（0.65% @0.90）。",
+            Metrics = "AUC 0.99593 · TPR@FPR=1e-3 78.15% · EMBER 良性误报 0.65% @0.90",
+            DefaultThreshold = 0.90
         }
     };
+
+    /// <summary>旧版（V1.1.5 及以前）保存的 ModelId 到 V1.2.0 模型目录的映射。</summary>
+    public static string? MigrateLegacyId(string? legacyId) => legacyId switch
+    {
+        null or "" => null,
+        "v3.2" => "ultra",
+        "v3.1" => "ultra",
+        _ => null
+    };
+
+    public static bool IsKnownId(string? id) =>
+        !string.IsNullOrEmpty(id) && Models.Any(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase));
 
     public static ModelOption Default => Models[0];
 

@@ -159,7 +159,7 @@
                                            Minimum="20" Maximum="5000" SmallChange="50"
                                            SpinButtonPlacementMode="Compact" />
                             </Grid>
-                            <TextBlock Text="模型输出的是恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2 在真实系统 PE 上误报 0.25% 的推荐工作点；切换模型时会自动换成该模型的推荐阈值。"
+                            <TextBlock Text="模型输出的是恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2-Speedy 在真实 Windows 系统 PE 上零误报的推荐工作点；切换模型时会自动换成该模型的推荐阈值。"
                                        Style="{StaticResource HintText}" />
                         </StackPanel>
                     </Border>

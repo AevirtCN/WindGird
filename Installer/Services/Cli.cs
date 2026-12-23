@@ -87,7 +87,7 @@ internal static class Cli
                     Say($"主程序文件数：{filesExt.Length}");
                     Say($"主程序存在：{File.Exists(Path.Combine(appExt, "WindGird.exe"))}");
                     Say($"证书存在：{File.Exists(Path.Combine(ext, "cert", "WindGird.cer"))}");
-                    Say($"模型存在：{File.Exists(Path.Combine(appExt, "Assets", "availtr_v3.2_ultra.onnx"))}");
+                    Say($"模型存在：{File.Exists(Path.Combine(appExt, "Assets", "availtr_v3.2_speedy.onnx"))}");
                     return filesExt.Length > 0 && File.Exists(Path.Combine(appExt, "WindGird.exe")) ? 0 : 2;
                 }
 
@@ -111,7 +111,7 @@ internal static class Cli
                     Say($"解压后文件数：{files.Length}");
                     Say($"主程序存在：{File.Exists(Path.Combine(app, "WindGird.exe"))}");
                     Say($"证书存在：{File.Exists(Path.Combine(stage, "cert", "WindGird.cer"))}");
-                    Say($"模型存在：{File.Exists(Path.Combine(app, "Assets", "availtr_v3.2_ultra.onnx"))}");
+                    Say($"模型存在：{File.Exists(Path.Combine(app, "Assets", "availtr_v3.2_speedy.onnx"))}");
                     return files.Length > 0 && File.Exists(Path.Combine(app, "WindGird.exe")) ? 0 : 2;
                 }
                 finally
