@@ -22,7 +22,7 @@
 | 用户态接入 | `Services/Driver/WindGirdKernelClient.cs`：`KernelMonitor` 通过 IOCTL 拉取内核事件，`NtPathMapper` 把 `\Device\HarddiskVolumeX\...` 转成 Win32 路径；`RealtimeGuard` 启动时若检测到驱动设备，会把内核上报的新进程/镜像加载事件并入原有扫描队列；没有驱动时自动退回原用户态方案（普通版不受影响）。 |
 | 安装程序 | 检测到 `dev-edition.txt` 后展示**红字警告**，必须勾选确认复选框才允许点“开始安装”；自动执行 `bcdedit /set testsigning on` 并注册内核驱动服务；卸载时恢复 `testsigning off`（仅当安装前为关闭）并清理驱动/证书。 |
 | 构建脚本 | `tools/make-dev-cert.ps1`、`tools/build-driver.ps1`、`tools/build-dev.ps1`。 |
-| CI | `.github/workflows/build-dev.yml`：在 windows-latest 上安装 WDK、编译并签名驱动、发布主程序/安装向导/开发版 Boot，并执行无侵入 CLI 自检。 |
+| CI | `.github/workflows/build-dev.yml`：在 windows-latest 上通过 NuGet 还原 WDK/SDK、编译并测试签名驱动、发布主程序/安装向导/开发版 Boot，并执行无侵入 CLI 自检（不安装驱动、不改 testsigning）。 |
 
 ### 驱动接口（`Driver/WindGirdKernelIoctl.h`，协议版本 `0x00010002`）
 
@@ -89,8 +89,8 @@ Remove-Item "$env:ProgramData\WindGird\dev-state.txt" -Force
 
 前置（Windows 10/11 x64）：
 
-- Visual Studio 2022（勾选“使用 C++ 的桌面开发”）
-- Windows 11 WDK（`WindowsKernelModeDriver10.0` 工具集，含 `km` 头文件）+ 对应 Windows SDK
+- Visual Studio 2026（勾选“使用 C++ 的桌面开发”和单个组件里的“Windows Driver Kit”）
+- WDK 与 Windows SDK 由驱动工程里的 NuGet 包 `Microsoft.Windows.WDK.x64 10.0.28000.3231` 自动提供（首次编译需联网从 nuget.org 还原，无需再单独安装 WDK MSI）
 - .NET 8 SDK、7-Zip（默认 `C:\Program Files\7-Zip\7z.exe`）
 - `training\checkpoints\` 下 6 个 ONNX 模型（主程序发布需要，普通版构建同样需要）
 - `signing\WindGird.cer`（主程序签名证书公钥）
