@@ -18,6 +18,7 @@ on:
       - 'tools/build-driver.ps1'
       - 'tools/make-dev-cert.ps1'
       - 'tools/build-dev.ps1'
+      - 'global.json'
       - '.github/workflows/build-dev.yml'
 
 concurrency:
