@@ -20,6 +20,11 @@
 #include <wdmsec.h>
 #include "WindGirdKernelIoctl.h"
 
+NTSTATUS
+DriverEntry(
+    _In_ PDRIVER_OBJECT DriverObject,
+    _In_ PUNICODE_STRING RegistryPath);
+
 #pragma alloc_text(INIT, DriverEntry)
 
 #define WG_DEVICE_NAME      L"\\Device\\WindGirdKernel"
@@ -279,7 +284,7 @@ WgUnload(_In_ PDRIVER_OBJECT DriverObject)
 
     if (g_NotifyRegistered)
     {
-        (VOID)PsRemoveCreateProcessNotifyRoutine(WgProcessNotifyEx);
+        (VOID)PsSetCreateProcessNotifyRoutineEx(WgProcessNotifyEx, TRUE);
         g_NotifyRegistered = FALSE;
     }
 
@@ -327,8 +332,8 @@ DriverEntry(
     g_TotalEvents = g_DroppedEvents = 0;
     g_ProcessCreated = g_ProcessExited = g_ImageLoaded = 0;
 
-    g_EventBuffer = ExAllocatePoolWithTag(
-        NonPagedPool,
+    g_EventBuffer = ExAllocatePool2(
+        POOL_FLAG_NON_PAGED,
         WG_EVENT_CAPACITY * sizeof(WG_EVENT),
         WG_POOL_TAG);
     if (g_EventBuffer == NULL)
