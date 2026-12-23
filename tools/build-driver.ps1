@@ -48,7 +48,7 @@ $msbuildArgs = @($proj, '/p:Configuration=Release', '/p:Platform=x64', '/m', '/v
 $kitsInclude = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
 if (Test-Path $kitsInclude) {
     $sdkVer = Get-ChildItem $kitsInclude -Directory -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path (Join-Path $_.FullName 'um\Windows.h') -and (Test-Path (Join-Path $_.FullName 'shared\ntdef.h')) } |
+        Where-Object { (Test-Path (Join-Path $_.FullName 'um\Windows.h')) -and (Test-Path (Join-Path $_.FullName 'shared\ntdef.h')) } |
         Sort-Object { [version]($_.Name -replace '[^0-9.]','') } -Descending | Select-Object -First 1
     if ($sdkVer) {
         Write-Host ("[driver] 使用 Windows SDK 版本：{0}" -f $sdkVer.Name) -ForegroundColor DarkGray
