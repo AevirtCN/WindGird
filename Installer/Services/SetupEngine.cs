@@ -378,7 +378,8 @@ internal static class SetupEngine
         return count;
     }
 
-    private const string PinnedThumbprint = "CBEA3F2C824671AB848A02ABDDF04EB26DE7BA29";
+    private const string PinnedThumbprint = "61BFEB13461B071E12096B904DD917B050747945";
+    private const string LegacyPinnedThumbprint = "CBEA3F2C824671AB848A02ABDDF04EB26DE7BA29";
     private const string UninstallKeyName = "WindGirdPlus";
 
     private static string PowerShellPath => Path.Combine(
@@ -541,6 +542,7 @@ internal static class SetupEngine
             try
             {
                 CertTools.RemoveMachineRoot(PinnedThumbprint);
+                CertTools.RemoveMachineRoot(LegacyPinnedThumbprint);
             }
             catch (Exception ex)
             {

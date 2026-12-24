@@ -166,11 +166,17 @@ public static class AppSettings
             Current.ModelTag = CurrentModelTag;
         }
 
+        var oldPin = Current.TrustedPublisherThumbprint;
         Normalize();
+        var pinChanged = !string.Equals(oldPin, Current.TrustedPublisherThumbprint, StringComparison.OrdinalIgnoreCase);
 
         if (tagChanged)
         {
             Current.MaliciousThreshold = ModelCatalog.Get(Current.ModelId).DefaultThreshold;
+        }
+
+        if (tagChanged || pinChanged)
+        {
             try
             {
                 SaveQuietly();
@@ -250,6 +256,14 @@ public static class AppSettings
         c.GitHubOAuthClientId = (c.GitHubOAuthClientId ?? "").Trim();
         c.GiteeOAuthClientId = (c.GiteeOAuthClientId ?? "").Trim();
         c.GiteeOAuthClientSecret = (c.GiteeOAuthClientSecret ?? "").Trim();
+
+        // V1.2.1 更换发布者证书：老配置里的指纹迁到新证书，避免启动后把自家文件当成陌生发布者。
+        var pin = (c.TrustedPublisherThumbprint ?? "").Replace(" ", "").Replace(":", "").ToUpperInvariant();
+        if (pin.Length == 0 || pin == WindGird.UI.Services.Security.AuthenticodeTrust.LegacyPublisherThumbprint)
+        {
+            pin = WindGird.UI.Services.Security.AuthenticodeTrust.DefaultPublisherThumbprint;
+        }
+        c.TrustedPublisherThumbprint = pin;
         c.GiteeOAuthRedirectUri = string.IsNullOrWhiteSpace(c.GiteeOAuthRedirectUri)
             ? "http://127.0.0.1:18320/oauth/gitee/callback"
             : c.GiteeOAuthRedirectUri.Trim();

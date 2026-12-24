@@ -28,7 +28,10 @@ public static class AuthenticodeTrust
     /// 默认钉死的发布者证书指纹：CN=WindGird, O=Arisx Studio, S=Heilongjiang, L=Harbin, C=CN。
     /// 可通过 AppSettings.TrustedPublisherThumbprint 覆盖（换证书时只改配置，不用改代码）。
     /// </summary>
-    public const string DefaultPublisherThumbprint = "CBEA3F2C824671AB848A02ABDDF04EB26DE7BA29";
+    public const string DefaultPublisherThumbprint = "61BFEB13461B071E12096B904DD917B050747945";
+
+    /// <summary>旧发布者证书指纹（V1.2.0 及以前）。仅用于老配置迁移和卸载清理。</summary>
+    public const string LegacyPublisherThumbprint = "CBEA3F2C824671AB848A02ABDDF04EB26DE7BA29";
 
     private const int TrustENoSignature = unchecked((int)0x800B0100);
     private const int TrustEUntrustedRoot = unchecked((int)0x800B0109);
