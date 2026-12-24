@@ -81,3 +81,15 @@ jobs:
           Write-Host "WindGird.exe signature: $($sig.Status) / $($sig.SignerCertificate.Thumbprint)"
           if (-not $sig.SignerCertificate) { throw 'WindGird.exe is not signed' }
 
+      - name: Publish installer (no payload)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish Installer\WindGird.Setup.csproj -c Release -r win-x64 --self-contained true `
+            -p:WindowsAppSDKSelfContained=true -p:PublishReadyToRun=false `
+            -o 'dist\setup-nopayload' -v m
+          if ($LASTEXITCODE -ne 0) { throw "installer publish failed ($LASTEXITCODE)" }
+          pwsh -NoProfile -File tools\sign-output.ps1 -Path 'dist\setup-nopayload' -Recurse
+          if ($LASTEXITCODE -ne 0) { throw 'sign installer failed' }
+          if (-not (Test-Path 'dist\setup-nopayload\WindGirdSetup.exe')) { throw 'WindGirdSetup.exe missing' }
+
