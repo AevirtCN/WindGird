@@ -93,3 +93,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'sign installer failed' }
           if (-not (Test-Path 'dist\setup-nopayload\WindGirdSetup.exe')) { throw 'WindGirdSetup.exe missing' }
 
+      - name: Assemble merged payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File tools\build-merged.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'build-merged failed' }
+
