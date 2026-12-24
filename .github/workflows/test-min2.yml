@@ -1,0 +1,12 @@
+name: T2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - run: echo hi
+        env:
+          FOO: ${{ secrets.FOO }}
