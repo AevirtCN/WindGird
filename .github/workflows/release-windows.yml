@@ -1,4 +1,4 @@
-name: Build Signed Release
+name: Build Signed Release Installer
 
 # 手动触发：下载真实 ONNX 模型 → 发布主程序/安装器 → 签名 → 单层 7z → Boot 单文件 exe。
 # 签名证书来自仓库 Secret WG_SIGN_PFX_B64（base64 的 WindGird.pfx，密码由 tools/sign-output.ps1 内置）。
@@ -22,13 +22,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: nuget-release-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
-          restore-keys: nuget-release-${{ runner.os }}-
 
       - name: Download real ONNX models from Gitee model repo
         shell: pwsh
