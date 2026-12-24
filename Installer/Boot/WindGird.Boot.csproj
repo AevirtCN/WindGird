@@ -9,11 +9,11 @@
     <DevEdition Condition="'$(DevEdition)' == ''">false</DevEdition>
     <DefineConstants Condition="'$(DevEdition)' == 'true'">$(DefineConstants);DEV_EDITION</DefineConstants>
     <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.2.1</Version>
-    <AssemblyVersion>1.2.1.0</AssemblyVersion>
-    <FileVersion>1.2.1.0</FileVersion>
-    <InformationalVersion Condition="'$(DevEdition)' != 'true'">1.2.1 公测版</InformationalVersion>
-    <InformationalVersion Condition="'$(DevEdition)' == 'true'">1.2.1 For Development</InformationalVersion>
+    <Version>1.2.2</Version>
+    <AssemblyVersion>1.2.2.0</AssemblyVersion>
+    <FileVersion>1.2.2.0</FileVersion>
+    <InformationalVersion Condition="'$(DevEdition)' != 'true'">1.2.2 公测版</InformationalVersion>
+    <InformationalVersion Condition="'$(DevEdition)' == 'true'">1.2.2 For Development</InformationalVersion>
     <AssemblyTitle>WindGird Plus 安装程序</AssemblyTitle>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>

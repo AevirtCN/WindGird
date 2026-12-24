@@ -49,7 +49,7 @@
         <!-- 列表 -->
         <Border Grid.Row="1"
                 CornerRadius="8"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                Background="{StaticResource GlassCardBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1">
             <Grid>
@@ -177,3 +177,4 @@
                  Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" />
     </Grid>
 </Page>
+

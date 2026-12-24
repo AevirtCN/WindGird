@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="using:WindGird.UI.Views">
 
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid x:Name="RootGrid" Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -250,7 +250,7 @@
         <!-- 底部操作区 -->
         <Border Grid.Row="2" BorderThickness="0,1,0,0"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                Background="{StaticResource GlassCardBrush}"
                 Padding="30,14,30,16">
             <StackPanel Spacing="10">
                 <InfoBar x:Name="ErrorBar" IsOpen="False" Severity="Error" IsClosable="False" />
@@ -275,3 +275,4 @@
         </Border>
     </Grid>
 </Window>
+

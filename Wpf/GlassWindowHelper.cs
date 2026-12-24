@@ -9,6 +9,8 @@ public static class GlassWindowHelper
 {
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwaSystemBackdropType = 38;
+    private const int WcaAccentPolicy = 19;
+    private const int AccentEnableAcrylicBlurBehind = 4;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -16,8 +18,28 @@ public static class GlassWindowHelper
     [DllImport("dwmapi.dll")]
     private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
 
+    [DllImport("user32.dll")]
+    private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MARGINS { public int Left, Right, Top, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AccentPolicy
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public int GradientColor;
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowCompositionAttributeData
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public int SizeOfData;
+    }
 
     public static void Apply(Window window, bool dark = false)
     {
@@ -30,12 +52,40 @@ public static class GlassWindowHelper
                 DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref round, sizeof(int));
                 var backdrop = 4; // DWMSBT_TRANSIENTWINDOW (Acrylic)
                 DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+
+                // Windows 10 不支持 DWMWA_SYSTEMBACKDROP_TYPE，使用 Composition Attribute 的
+                // 5% 磨砂 Acrylic（ABGR 0x0DFFFFFF / 深色 0x0D2A170F）。
+                var policy = new AccentPolicy
+                {
+                    AccentState = AccentEnableAcrylicBlurBehind,
+                    AccentFlags = 2,
+                    GradientColor = unchecked((int)(dark ? 0x0D2A170Fu : 0x0DFFFFFFu)),
+                    AnimationId = 0
+                };
+                var size = Marshal.SizeOf<AccentPolicy>();
+                var ptr = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(policy, ptr, false);
+                    var data = new WindowCompositionAttributeData
+                    {
+                        Attribute = WcaAccentPolicy,
+                        Data = ptr,
+                        SizeOfData = size
+                    };
+                    SetWindowCompositionAttribute(hwnd, ref data);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(ptr);
+                }
+
                 var m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
                 DwmExtendFrameIntoClientArea(hwnd, ref m);
             }
             catch
             {
-                // 老系统没有 DWM 属性时，依赖 XAML 的半透明渐变继续提供玻璃观感
+                // 老系统没有 DWM 属性时，依赖 XAML 的 5% 半透明层继续提供玻璃观感
             }
         };
     }

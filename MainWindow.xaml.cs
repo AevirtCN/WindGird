@@ -1,7 +1,12 @@
+using System.Numerics;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Security;
@@ -14,6 +19,13 @@ public sealed partial class MainWindow : Window
 {
     private bool _closeVerified;
     private bool _exitInProgress;
+    private GlassBackdrop? _glass;
+    private SpriteVisual? _glowVisual;
+    private DispatcherQueueTimer? _glowTimer;
+    private Vector2 _glowPos;
+    private Vector2 _glowTarget;
+    private bool _pointerActive;
+    private double _glowPhase;
 
     public MainWindow()
     {
@@ -23,24 +35,154 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 720));
         TrySetWindowIcon();
 
-        // V1.1 全局液态玻璃：WinUI 主窗口套用 Acrylic 系统背景，配合 WPF 弹窗/OOBE 的玻璃层
+        // V1.2.2 全局液态玻璃：透明根容器 + 5% 磨砂系统背景 + 极弱实时高光。
+        // 红色/白色主题都不再把整窗背景刷成不透明，否则会把真实模糊完全遮住。
+        var dark = string.Equals(AppSettings.Current.Theme, "Dark", StringComparison.OrdinalIgnoreCase);
+        RootGrid.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        Nav.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        ContentFrame.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+
+        if (AppSettings.Current.LiquidGlassEnabled)
+        {
+            _glass = GlassBackdrop.Apply(this, dark);
+        }
+
+        SetupDynamicHighlight(dark);
+        ApplyTheme();
+        TrySetupGlassTitleBar(dark);
+
+        AppWindow.Closing += OnAppWindowClosing;
+        Closed += (_, _) =>
+        {
+            _glowTimer?.Stop();
+            _glass?.Dispose();
+            _glass = null;
+        };
+    }
+
+    /// <summary>
+    /// 把系统白色标题栏扩展为应用内容：只保留透明的拖拽区与右上角系统按钮，
+    /// 让标题栏和整个窗口共享同一层 5% 磨砂玻璃，不再出现白色外框。
+    /// </summary>
+    private void TrySetupGlassTitleBar(bool dark)
+    {
         try
         {
-            if (AppSettings.Current.LiquidGlassEnabled)
+            ExtendsContentIntoTitleBar = true;
+            SetTitleBar(AppTitleBar);
+
+            try
             {
-                SystemBackdrop = new Microsoft.UI.Xaml.Media.DesktopAcrylicBackdrop();
-                RootGrid.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                var tb = AppWindow.TitleBar;
+                var clear = Windows.UI.Color.FromArgb(0, 0, 0, 0);
+                var fg = dark
+                    ? Windows.UI.Color.FromArgb(255, 236, 240, 246)
+                    : Windows.UI.Color.FromArgb(255, 31, 41, 55);
+                var inactiveFg = dark
+                    ? Windows.UI.Color.FromArgb(150, 236, 240, 246)
+                    : Windows.UI.Color.FromArgb(150, 31, 41, 55);
+                var hoverBg = dark
+                    ? Windows.UI.Color.FromArgb(36, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(24, 0, 0, 0);
+                var pressedBg = dark
+                    ? Windows.UI.Color.FromArgb(60, 255, 255, 255)
+                    : Windows.UI.Color.FromArgb(42, 0, 0, 0);
+
+                tb.ButtonBackgroundColor = clear;
+                tb.ButtonInactiveBackgroundColor = clear;
+                tb.ButtonHoverBackgroundColor = hoverBg;
+                tb.ButtonPressedBackgroundColor = pressedBg;
+                tb.ButtonForegroundColor = fg;
+                tb.ButtonHoverForegroundColor = fg;
+                tb.ButtonInactiveForegroundColor = inactiveFg;
+            }
+            catch
+            {
+                // Windows 10 可能不支持修改按钮颜色，但扩展标题栏本身仍可工作；
+                // 按钮仍会叠在透明玻璃区域上。
             }
         }
         catch
         {
-            // 不支持 DesktopAcrylicBackdrop 的旧系统保持默认背景
+            // 极端旧系统上扩展标题栏不可用：回退到系统标题栏，至少保证窗口可拖动/关闭。
+            AppTitleBar.Visibility = Visibility.Collapsed;
+            RootGrid.RowDefinitions[0].Height = new GridLength(0);
+            Grid.SetRow(Nav, 0);
+            Grid.SetRowSpan(Nav, 2);
+        }
+    }
+
+    private void SetupDynamicHighlight(bool dark)
+    {
+        try
+        {
+            var compositor = ElementCompositionPreview.GetElementVisual(GlowHost).Compositor;
+            var visual = compositor.CreateSpriteVisual();
+            visual.Size = new Vector2(760, 760);
+            var brush = compositor.CreateRadialGradientBrush();
+            var core = dark
+                ? Windows.UI.Color.FromArgb(20, 148, 190, 255)
+                : Windows.UI.Color.FromArgb(18, 255, 255, 255);
+            var mid = dark
+                ? Windows.UI.Color.FromArgb(8, 148, 190, 255)
+                : Windows.UI.Color.FromArgb(7, 255, 255, 255);
+            brush.ColorStops.Add(compositor.CreateColorGradientStop(0f, core));
+            brush.ColorStops.Add(compositor.CreateColorGradientStop(0.42f, mid));
+            brush.ColorStops.Add(compositor.CreateColorGradientStop(1f, Windows.UI.Color.FromArgb(0, 255, 255, 255)));
+            brush.EllipseCenter = new Vector2(0.5f, 0.5f);
+            brush.EllipseRadius = new Vector2(0.5f, 0.5f);
+            visual.Brush = brush;
+            visual.Opacity = 0.85f;
+            ElementCompositionPreview.SetElementChildVisual(GlowHost, visual);
+            _glowVisual = visual;
+            _glowPos = _glowTarget = new Vector2(380, 300);
+
+            _glowTimer = DispatcherQueue.CreateTimer();
+            _glowTimer.Interval = TimeSpan.FromMilliseconds(33);
+            _glowTimer.Tick += (_, _) => TickGlow();
+            _glowTimer.Start();
+        }
+        catch
+        {
+            // 高光只是装饰；合成器不可用时保持纯玻璃。
+        }
+    }
+
+    private void TickGlow()
+    {
+        if (_glowVisual is null)
+        {
+            return;
         }
 
-        ApplyTheme();
+        var w = GlowHost.ActualWidth;
+        var h = GlowHost.ActualHeight;
+        if (w <= 1 || h <= 1)
+        {
+            return;
+        }
 
-        AppWindow.Closing += OnAppWindowClosing;
+        if (!_pointerActive)
+        {
+            // 无鼠标时缓慢漂移，弱高光始终有轻微“呼吸感”。
+            _glowPhase += 0.016;
+            _glowTarget = new Vector2(
+                (float)(w * (0.5 + 0.24 * Math.Sin(_glowPhase * 0.23))),
+                (float)(h * (0.48 + 0.18 * Math.Cos(_glowPhase * 0.17))));
+        }
+
+        _glowPos += (_glowTarget - _glowPos) * 0.10f;
+        _glowVisual.Offset = new Vector3(_glowPos.X - 380f, _glowPos.Y - 380f, 0f);
     }
+
+    private void RootGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(RootGrid).Position;
+        _glowTarget = new Vector2((float)p.X, (float)p.Y);
+        _pointerActive = true;
+    }
+
+    private void RootGrid_PointerExited(object sender, PointerRoutedEventArgs e) => _pointerActive = false;
 
     /// <summary>标题栏 / 任务栏 / Alt-Tab 图标。未打包应用 SetIcon 传 .ico 绝对路径。</summary>
     private void TrySetWindowIcon()
@@ -268,3 +410,4 @@ internal static class TrayLifecycle
         _current = null;
     }
 }
+

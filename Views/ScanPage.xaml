@@ -20,14 +20,15 @@
         <!-- ================= 页标题 ================= -->
         <Grid Grid.Row="0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" MinWidth="0" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" Spacing="3">
+            <StackPanel Grid.Column="0" Spacing="3" MinWidth="0">
                 <TextBlock Text="安全扫描" Style="{StaticResource PageTitle}" />
                 <TextBlock Text="本地 Availtr V3.2 模型 · 多线程引擎 · 压缩包解包 / 数据叠加 / 熵值检测，文件不会离开这台电脑。"
-                           Style="{StaticResource PageSubtitle}" />
+                           Style="{StaticResource PageSubtitle}"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">

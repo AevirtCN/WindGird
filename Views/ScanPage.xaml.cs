@@ -18,6 +18,7 @@ public sealed partial class ScanPage : Page
 
     private readonly Brush _normalBorder;
     private readonly Brush _accentBorder;
+    private bool _scrollQueued;
 
     public ScanPage()
     {
@@ -70,19 +71,28 @@ public sealed partial class ScanPage : Page
 
     private void Logs_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action != NotifyCollectionChangedAction.Add || ViewModel.Logs.Count == 0)
+        if (e.Action != NotifyCollectionChangedAction.Add || ViewModel.Logs.Count == 0 || _scrollQueued)
         {
             return;
         }
 
-        try
+        // 批量日志到达时只滚动到末尾一次，避免每条 Add 都触发 ScrollIntoView 拖垮 UI 布局。
+        _scrollQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
         {
-            LogList.ScrollIntoView(ViewModel.Logs[^1]);
-        }
-        catch
-        {
-            // 列表还没布局好时忽略
-        }
+            _scrollQueued = false;
+            try
+            {
+                if (ViewModel.Logs.Count > 0)
+                {
+                    LogList.ScrollIntoView(ViewModel.Logs[^1]);
+                }
+            }
+            catch
+            {
+                // 列表还没布局好时忽略
+            }
+        });
     }
 
     private void RefreshModeButtons()

@@ -27,7 +27,7 @@
             <!-- 本地模型 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -85,7 +85,7 @@
             <!-- 模型与推理强度 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -138,7 +138,7 @@
             <!-- 深度检测与日志 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -179,7 +179,7 @@
             <!-- 判定 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -202,7 +202,7 @@
             <!-- 扫描 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -225,7 +225,7 @@
             <!-- 历史 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -250,7 +250,7 @@
             <!-- 安全与隔离 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -355,7 +355,7 @@
             <!-- 样本共享与账户 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -412,7 +412,7 @@
             <!-- 外观 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -444,7 +444,7 @@
             <!-- 卸载 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="12">
@@ -460,7 +460,7 @@
             <!-- 关于 -->
             <Border CornerRadius="8"
                     Padding="20"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    Background="{StaticResource GlassCardBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1">
                 <StackPanel Spacing="8">
@@ -482,7 +482,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.2.1 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.2.2 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -563,3 +563,4 @@
         </StackPanel>
     </ScrollViewer>
 </Page>
+

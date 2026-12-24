@@ -5,8 +5,31 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="WindGird Plus">
 
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid x:Name="RootGrid" Background="Transparent"
+          PointerMoved="RootGrid_PointerMoved" PointerExited="RootGrid_PointerExited">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="34" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- V1.2.2 液态玻璃：极低透明度的高光层，跟随鼠标实时移动 -->
+        <Grid x:Name="GlowHost" Grid.RowSpan="2" IsHitTestVisible="False" Background="Transparent" />
+
+        <!-- 透明自定义标题栏：去掉 Win10 白色系统标题栏，拖拽区仍由系统处理 -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Background="Transparent" Padding="14,0,140,0"
+              IsHitTestVisible="True">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image Source="ms-appx:///Assets/WindGird-32.png" Width="16" Height="16"
+                       Stretch="Uniform" VerticalAlignment="Center" />
+                <TextBlock x:Name="AppTitleBarText" Text="WindGird Plus" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Grid>
+
         <NavigationView x:Name="Nav"
+                        Grid.Row="1"
+                        Background="Transparent"
                         PaneDisplayMode="Left"
                         OpenPaneLength="216"
                         CompactModeThresholdWidth="620"
@@ -78,7 +101,7 @@
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Frame x:Name="ContentFrame" />
+            <Frame x:Name="ContentFrame" Background="Transparent" />
         </NavigationView>
     </Grid>
 </Window>

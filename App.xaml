@@ -8,16 +8,24 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- V1.2.2 液态玻璃：5% 磨砂层 + 透明导航 -->
+            <SolidColorBrush x:Key="GlassCardBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="GlassCardStrongBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="GlassStrokeBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
 
             <Style x:Key="CardBorder" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="Background" Value="{StaticResource GlassCardBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="CornerRadius" Value="10" />
             </Style>
 
             <Style x:Key="ElevatedCardBorder" TargetType="Border" BasedOn="{StaticResource CardBorder}">
-                <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+                <Setter Property="Background" Value="{StaticResource GlassCardBrush}" />
                 <Setter Property="CornerRadius" Value="12" />
             </Style>
 

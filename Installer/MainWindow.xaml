@@ -64,7 +64,7 @@
 
                 <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="9" Padding="10,4"
                         Background="#FFFFFF" BorderBrush="#DDE6F1" BorderThickness="1">
-                    <TextBlock x:Name="VersionText" Text="v1.2.1" FontSize="11.5"
+                    <TextBlock x:Name="VersionText" Text="v1.2.2" FontSize="11.5"
                                Foreground="{StaticResource BrandBrush}" />
                 </Border>
             </Grid>

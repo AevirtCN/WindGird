@@ -137,7 +137,7 @@ jobs:
       - name: Upload release exe
         uses: actions/upload-artifact@v4
         with:
-          name: WindGirdPlusSetup-v1.2.1
+          name: WindGirdPlusSetup-v1.2.2
           if-no-files-found: error
           retention-days: 14
           path: dist/single/WindGirdPlusSetup.exe

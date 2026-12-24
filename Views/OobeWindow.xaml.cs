@@ -27,12 +27,16 @@ public sealed partial class OobeWindow : Window
     private bool _completed;
     private bool _loading = true;
     private TaskCompletionSource<bool>? _tcs;
+    private GlassBackdrop? _glass;
 
     public OobeWindow()
     {
         InitializeComponent();
 
         Title = "WindGird Plus 首次配置";
+        RootGrid.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        try { _glass = GlassBackdrop.Apply(this, false); } catch { }
+        Closed += (_, _) => _glass?.Dispose();
         try
         {
             AppWindow.Resize(new Windows.Graphics.SizeInt32(940, 720));

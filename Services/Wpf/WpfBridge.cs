@@ -12,6 +12,7 @@ public static class WpfBridge
     private static EventWaitHandle? _handoff;
     private static readonly object ToastGate = new();
     private static readonly List<DateTime> ToastTimes = new();
+    private static readonly List<Views.ToastWindow> ActiveToasts = new();
 
     public static string HostExePath => Path.Combine(AppContext.BaseDirectory, "WpfHost", "WindGird.Wpf.exe");
 
@@ -71,31 +72,48 @@ public static class WpfBridge
     {
         try
         {
-            var host = HostExePath;
-            if (!File.Exists(host)) return;
-
-            var actionKey = actionText is not null && actionText.Contains("隔离", StringComparison.Ordinal)
-                ? "quarantine"
-                : "show";
-            var file = Path.Combine(Path.GetTempPath(), $"wg-toast-{Guid.NewGuid():N}.txt");
-            var fields = new[] { title ?? "", body ?? "", kind ?? "info", actionText ?? "", actionKey };
-            File.WriteAllLines(file, fields.Select(f => Convert.ToBase64String(Encoding.UTF8.GetBytes(f))), new UTF8Encoding(false));
-
-            int slot;
-            lock (ToastGate)
+            // V1.2.2：弹窗改用 WinUI 3 合成器窗口，系统 Acrylic 才能真正模糊桌面；
+            // WPF 的 AllowsTransparency 分层窗口无法与 DWM Acrylic 叠加，之前因此完全不透明。
+            var dispatcher = App.MainWindow?.DispatcherQueue;
+            if (dispatcher is null)
             {
-                var cutoff = DateTime.UtcNow.AddSeconds(-7);
-                ToastTimes.RemoveAll(t => t < cutoff);
-                slot = ToastTimes.Count;
-                ToastTimes.Add(DateTime.UtcNow);
+                return;
             }
 
-            var psi = new ProcessStartInfo(host)
+            dispatcher.TryEnqueue(() =>
             {
-                UseShellExecute = false,
-                Arguments = $"--toast-file \"{file}\" --slot {slot}"
-            };
-            Process.Start(psi);
+                try
+                {
+                    int slot;
+                    lock (ToastGate)
+                    {
+                        var cutoff = DateTime.UtcNow.AddSeconds(-7);
+                        ToastTimes.RemoveAll(t => t < cutoff);
+                        slot = ToastTimes.Count;
+                        ToastTimes.Add(DateTime.UtcNow);
+                    }
+
+                    Views.ToastWindow? window = null;
+                    window = new Views.ToastWindow(
+                        title ?? "", body ?? "", kind ?? "info", actionText, action, slot,
+                        w =>
+                        {
+                            lock (ActiveToasts)
+                            {
+                                ActiveToasts.Remove(w);
+                            }
+                        });
+                    lock (ActiveToasts)
+                    {
+                        ActiveToasts.Add(window);
+                    }
+                    window.ShowToast();
+                }
+                catch
+                {
+                    // 弹窗失败不影响主业务
+                }
+            });
         }
         catch
         {

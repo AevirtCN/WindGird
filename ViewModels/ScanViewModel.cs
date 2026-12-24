@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -19,6 +20,13 @@ public sealed partial class ScanViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private Task? _runningTask;
     private bool _suppressPersist;
+
+    // V1.2.2 扫描 UI 合并队列：引擎线程只入队，UI 线程按帧批量消费，
+    // 避免每个文件一条日志/进度回调直接淹没 DispatcherQueue 导致窗口“无响应”。
+    private readonly ConcurrentQueue<LogItem> _pendingLogs = new();
+    private readonly ConcurrentQueue<ScanFinding> _pendingFindings = new();
+    private ScanProgress? _latestProgress;
+    private int _pumpQueued;
 
     public ObservableCollection<FindingItem> Findings { get; } = [];
     public ObservableCollection<LogItem> Logs { get; } = [];
@@ -320,7 +328,7 @@ public sealed partial class ScanViewModel : ObservableObject
     // ===== 模型状态 =====
     public async Task RefreshModelStatusAsync()
     {
-        ModelStatusText = "正在加载模型…";
+        ModelStatusText = "加载中…";
         ModelStatusBrush = VerdictPalette.Neutral;
 
         try
@@ -329,7 +337,7 @@ public sealed partial class ScanViewModel : ObservableObject
             var strength = ModelCatalog.GetStrength((InferenceStrength)Math.Clamp(StrengthIndex, 0, 2));
             var intra = strength.Workers <= 1 ? Math.Max(1, Environment.ProcessorCount / 2) : 1;
             await Task.Run(() => LocalScanner.Instance.Configure(model.FileName, intra));
-            ModelStatusText = $"{model.Name} · 就绪";
+            ModelStatusText = "就绪";
             ModelStatusBrush = VerdictPalette.Clean;
         }
         catch (Exception ex)
@@ -615,6 +623,7 @@ public sealed partial class ScanViewModel : ObservableObject
         IsSummaryVisible = false;
         Findings.Clear();
         Logs.Clear();
+        DrainPendingQueues();
         SelectedFinding = null;
         HasFindings = false;
         LogCountText = "0 条";
@@ -632,41 +641,29 @@ public sealed partial class ScanViewModel : ObservableObject
 
         var sw = Stopwatch.StartNew();
 
-        void OnFinding(ScanFinding f) => _dispatcher.TryEnqueue(() =>
+        void OnFinding(ScanFinding f)
         {
-            if (Findings.Count >= 500)
-            {
-                Findings.RemoveAt(Findings.Count - 1);
-            }
+            _pendingFindings.Enqueue(f);
+            ScheduleUiPump();
+        }
 
-            Findings.Insert(0, new FindingItem(f));
-            HasFindings = true;
-            SelectedFinding ??= Findings[0];
-
-            // 用户明确同意并开启自动上传时，命中恶意样本后静默提交到样本库
-            if (AppSettings.Current.SampleUploadConsent && AppSettings.Current.AutoUploadSamples)
-            {
-                _ = SampleAutoUploader.TryAutoUploadAsync(f);
-            }
-        });
-
-        void OnLog(InferenceLogEntry e) => _dispatcher.TryEnqueue(() =>
+        void OnLog(InferenceLogEntry e)
         {
             if (!LogEnabled)
             {
                 return;
             }
 
-            if (Logs.Count >= 400)
-            {
-                Logs.RemoveAt(0);
-            }
+            _pendingLogs.Enqueue(new LogItem(e));
+            ScheduleUiPump();
+        }
 
-            Logs.Add(new LogItem(e));
-            LogCountText = $"{Logs.Count} 条";
-        });
-
-        void OnProgress(ScanProgress p) => _dispatcher.TryEnqueue(() => ApplyProgress(p));
+        void OnProgress(ScanProgress p)
+        {
+            // 进度只需要最新值，旧的直接覆盖，避免 120ms 一条的队列堆积。
+            Interlocked.Exchange(ref _latestProgress, p);
+            ScheduleUiPump();
+        }
 
         try
         {
@@ -704,9 +701,110 @@ public sealed partial class ScanViewModel : ObservableObject
         }
         finally
         {
+            FlushPendingUi();
             IsScanning = false;
             _runningTask = null;
         }
+    }
+
+    private void ScheduleUiPump()
+    {
+        if (Interlocked.Exchange(ref _pumpQueued, 1) == 0)
+        {
+            // Low 优先级：用户输入、按钮、拖动始终排在日志刷新前面。
+            _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, PumpUiQueue);
+        }
+    }
+
+    private void PumpUiQueue()
+    {
+        Interlocked.Exchange(ref _pumpQueued, 0);
+
+        // 日志关闭时只清空队列，不往 ObservableCollection 里塞任何东西。
+        if (!LogEnabled)
+        {
+            while (_pendingLogs.TryDequeue(out _))
+            {
+            }
+        }
+        else
+        {
+            var appended = 0;
+            while (appended < 80 && _pendingLogs.TryDequeue(out var log))
+            {
+                if (Logs.Count >= 400)
+                {
+                    Logs.RemoveAt(0);
+                }
+
+                Logs.Add(log);
+                appended++;
+            }
+
+            if (appended > 0)
+            {
+                LogCountText = $"{Logs.Count} 条";
+            }
+        }
+
+        var findings = 0;
+        while (findings < 40 && _pendingFindings.TryDequeue(out var finding))
+        {
+            if (Findings.Count >= 500)
+            {
+                Findings.RemoveAt(Findings.Count - 1);
+            }
+
+            Findings.Insert(0, new FindingItem(finding));
+            HasFindings = true;
+            SelectedFinding ??= Findings[0];
+            findings++;
+
+            // 用户明确同意并开启自动上传时，命中恶意样本后静默提交到样本库
+            if (AppSettings.Current.SampleUploadConsent && AppSettings.Current.AutoUploadSamples)
+            {
+                _ = SampleAutoUploader.TryAutoUploadAsync(finding);
+            }
+        }
+
+        var progress = Interlocked.Exchange(ref _latestProgress, null);
+        if (progress is not null)
+        {
+            ApplyProgress(progress);
+        }
+
+        if (!_pendingLogs.IsEmpty || !_pendingFindings.IsEmpty || Volatile.Read(ref _latestProgress) is not null)
+        {
+            ScheduleUiPump();
+        }
+    }
+
+    private void FlushPendingUi()
+    {
+        // 扫描结束/取消时把队列一次清干净，保证最终结果与日志完整，不留后台 UI 回调。
+        for (var i = 0; i < 64; i++)
+        {
+            if (_pendingLogs.IsEmpty && _pendingFindings.IsEmpty && Volatile.Read(ref _latestProgress) is null)
+            {
+                break;
+            }
+
+            Interlocked.Exchange(ref _pumpQueued, 0);
+            PumpUiQueue();
+        }
+    }
+
+    private void DrainPendingQueues()
+    {
+        while (_pendingLogs.TryDequeue(out _))
+        {
+        }
+
+        while (_pendingFindings.TryDequeue(out _))
+        {
+        }
+
+        Interlocked.Exchange(ref _latestProgress, null);
     }
 
     private void ApplyProgress(ScanProgress p)
@@ -921,6 +1019,7 @@ public sealed partial class ScanViewModel : ObservableObject
 
         Findings.Clear();
         Logs.Clear();
+        DrainPendingQueues();
         LogCountText = "0 条";
         SelectedFinding = null;
         HasFindings = false;
