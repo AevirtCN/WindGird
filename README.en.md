@@ -1,4 +1,4 @@
-# WindGird Plus 1.2.2
+# WindGird Plus 1.2.3
 
 ![Overview](docs/screenshots/app-overview.png)
 

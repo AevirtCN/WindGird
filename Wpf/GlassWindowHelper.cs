@@ -55,10 +55,11 @@ public static class GlassWindowHelper
 
                 // Windows 10 不支持 DWMWA_SYSTEMBACKDROP_TYPE，使用 Composition Attribute 的
                 // 5% 磨砂 Acrylic（ABGR 0x0DFFFFFF / 深色 0x0D2A170F）。
+                // AccentFlags=0：不要系统 1px 白边；白边由 XAML 圆角玻璃层自己决定是否绘制。
                 var policy = new AccentPolicy
                 {
                     AccentState = AccentEnableAcrylicBlurBehind,
-                    AccentFlags = 2,
+                    AccentFlags = 0,
                     GradientColor = unchecked((int)(dark ? 0x0D2A170Fu : 0x0DFFFFFFu)),
                     AnimationId = 0
                 };
@@ -80,8 +81,13 @@ public static class GlassWindowHelper
                     Marshal.FreeHGlobal(ptr);
                 }
 
-                var m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-                DwmExtendFrameIntoClientArea(hwnd, ref m);
+                // AllowsTransparency=True 的分层窗口本身没有系统非客户区，再调用 DWM 扩展边框
+                // 会在 Windows 10 上叠加一圈 1px 白色外框。只对非分层窗口启用 DWM 背景。
+                if (!window.AllowsTransparency && window.WindowStyle != WindowStyle.None)
+                {
+                    var m = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                    DwmExtendFrameIntoClientArea(hwnd, ref m);
+                }
             }
             catch
             {

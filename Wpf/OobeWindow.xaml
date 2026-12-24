@@ -23,7 +23,7 @@
 
     <Grid Margin="12">
         <Border x:Name="ShellBorder" CornerRadius="14" Background="{StaticResource GlassBackground}"
-                BorderBrush="#D6DEE9" BorderThickness="1">
+                BorderBrush="Transparent" BorderThickness="0">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270" Opacity="0.18" Color="#111827" />
             </Border.Effect>
@@ -54,7 +54,7 @@
                             </Border>
                             <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="WindGird Plus" FontSize="15.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
-                                <TextBlock Text="首次配置 · V1.2.2" FontSize="10.5" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
+                                <TextBlock Text="首次配置 · V1.2.3" FontSize="10.5" Foreground="{StaticResource InkMuted}" Margin="0,2,0,0" />
                             </StackPanel>
                         </StackPanel>
 

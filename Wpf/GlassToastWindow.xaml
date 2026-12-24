@@ -12,8 +12,8 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
-    <Border x:Name="Shell" CornerRadius="12" Margin="8" Padding="0" BorderThickness="1"
-            BorderBrush="{StaticResource GlassEdge}" Background="{StaticResource GlassBackground}">
+    <Border x:Name="Shell" CornerRadius="12" Margin="8" Padding="0" BorderThickness="0"
+            BorderBrush="Transparent" Background="{StaticResource GlassBackground}">
         <Border.Effect>
             <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.20" Color="#111827" />
         </Border.Effect>
