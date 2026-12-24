@@ -118,3 +118,19 @@ jobs:
           $len = (Get-Item $archive).Length
           Write-Host ("payload.7z: {0:N1} MB" -f ($len / 1MB))
 
+      - name: Build single-file Boot exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File tools\make-single.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'make-single failed' }
+          $exe = 'dist\single\WindGirdPlusSetup.exe'
+          if (-not (Test-Path $exe)) { throw 'single exe missing' }
+          pwsh -NoProfile -File tools\sign-output.ps1 -Path 'dist\single' -Recurse
+          if ($LASTEXITCODE -ne 0) { throw 'sign boot failed' }
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host ("Final signature: {0} / {1} / {2}" -f $sig.Status, $sig.SignerCertificate.Subject, $sig.SignerCertificate.Thumbprint)
+          if ($sig.SignerCertificate.Thumbprint -ne '61BFEB13461B071E12096B904DD917B050747945') { throw 'unexpected signer thumbprint' }
+          & $exe --verify
+          if ($LASTEXITCODE -ne 0) { throw 'boot --verify failed' }
+
