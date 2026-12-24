@@ -57,7 +57,7 @@ jobs:
       - name: Restore signing PFX from secret
         shell: pwsh
         env:
-          WG_SIGN_PFX_B64: test
+          WG_SIGN_PFX_B64: "${{ secrets.WG_SIGN_PFX_B64 }}"
         run: |
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:WG_SIGN_PFX_B64)) { throw 'WG_SIGN_PFX_B64 secret is missing' }
