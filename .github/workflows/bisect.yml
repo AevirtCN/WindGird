@@ -71,3 +71,13 @@ jobs:
           if (-not (Test-Path 'dist\payload\app\WindGird.exe')) { throw 'WindGird.exe missing' }
           Copy-Item 'signing\WindGird.cer' 'dist\payload\cert\WindGird.cer' -Force
 
+      - name: Sign main app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File tools\sign-output.ps1 -Path 'dist\payload\app' -Recurse
+          if ($LASTEXITCODE -ne 0) { throw 'sign app failed' }
+          $sig = Get-AuthenticodeSignature 'dist\payload\app\WindGird.exe'
+          Write-Host "WindGird.exe signature: $($sig.Status) / $($sig.SignerCertificate.Thumbprint)"
+          if (-not $sig.SignerCertificate) { throw 'WindGird.exe is not signed' }
+
