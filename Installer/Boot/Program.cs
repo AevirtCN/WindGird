@@ -28,8 +28,12 @@ internal static class Program
             return Verify();
         }
 
-        Application.Run(new BootForm(silent: args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase))));
-        return 0;
+        var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
+        // --silent 由 Boot 自己消费，其余参数（--dir / --launch 等）原样透传给安装向导。
+        var forward = args.Where(a => !a.Equals("--silent", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var form = new BootForm(silent: silent, forwardArgs: forward);
+        Application.Run(form);
+        return form.ExitCode;
     }
 
     private static int Verify()
@@ -58,13 +62,16 @@ internal sealed class BootForm : Form
 
 #if DEV_EDITION
     private const string EditionTitle = "WindGird For Development";
-    private const string EditionSubTitle = "For Development · 1.2.0 · 内核驱动 + 测试签名";
+    private const string EditionSubTitle = "For Development · 1.2.1 · 内核驱动 + 测试签名";
 #else
     private const string EditionTitle = "WindGird Plus";
-    private const string EditionSubTitle = "安装程序 1.2.0 Beta 公测版";
+    private const string EditionSubTitle = "安装程序 1.2.1 公测版";
 #endif
 
     private readonly bool _silent;
+    private readonly string[] _forwardArgs;
+
+    public int ExitCode { get; private set; }
 
     private readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
     private readonly System.Windows.Forms.Timer _fade = new() { Interval = 16 };
@@ -76,9 +83,10 @@ internal sealed class BootForm : Form
     private string _detail = string.Empty;
     private bool _failed;
 
-    public BootForm(bool silent)
+    public BootForm(bool silent, string[]? forwardArgs = null)
     {
         _silent = silent;
+        _forwardArgs = forwardArgs ?? Array.Empty<string>();
 
         Text = EditionTitle + " 安装程序";
         FormBorderStyle = FormBorderStyle.None;
@@ -86,8 +94,22 @@ internal sealed class BootForm : Form
         ClientSize = new Size(520, 296);
         BackColor = Color.FromArgb(246, 248, 252);
         DoubleBuffered = true;
-        ShowInTaskbar = true;
+        ShowInTaskbar = !silent;
         Opacity = 0;
+
+        // 任务栏与 Alt-Tab 图标：从内嵌的 WindGird.ico 加载，避免显示默认的 WPF/WinForms 占位图标。
+        try
+        {
+            using var iconStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("boot.logo.ico");
+            if (iconStream is not null)
+            {
+                Icon = new Icon(iconStream);
+            }
+        }
+        catch
+        {
+            // 图标失败不影响安装
+        }
 
         try
         {
@@ -129,6 +151,13 @@ internal sealed class BootForm : Form
 
         Shown += (_, _) =>
         {
+            if (_silent)
+            {
+                Hide();
+                _ = Task.Run(RunAsync);
+                return;
+            }
+
             _fade.Start();
             _anim.Start();
             _ = Task.Run(RunAsync);
@@ -331,10 +360,43 @@ internal sealed class BootForm : Form
 
             SetStatus("正在启动安装向导…", 1.0);
 
+            var args = $"--payload-dir \"{workDir}\"";
+            if (_silent)
+            {
+                args += " --silent";
+            }
+
+            foreach (var extra in _forwardArgs)
+            {
+                args += " " + QuoteArg(extra);
+            }
+
+            if (_silent)
+            {
+                // OTA / 无人值守：不显示任何界面，等安装向导结束并把退出码带回去。
+                using var silentWizard = Process.Start(new ProcessStartInfo(setupExe)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    Arguments = args,
+                    WorkingDirectory = Path.GetDirectoryName(setupExe)!
+                });
+                if (silentWizard is null)
+                {
+                    throw new InvalidOperationException("无法启动安装向导进程。");
+                }
+
+                silentWizard.WaitForExit();
+                ExitCode = silentWizard.ExitCode;
+                Post(Close);
+                return;
+            }
+
             var wizard = Process.Start(new ProcessStartInfo(setupExe)
             {
                 UseShellExecute = true,
-                Arguments = $"--payload-dir \"{workDir}\"",
+                Arguments = args,
                 WorkingDirectory = Path.GetDirectoryName(setupExe)!
             });
             if (wizard is null)
@@ -353,6 +415,7 @@ internal sealed class BootForm : Form
         }
         catch (Exception ex)
         {
+            ExitCode = 1;
             Post(() =>
             {
                 _failed = true;
@@ -361,10 +424,25 @@ internal sealed class BootForm : Form
                 _detail = ex.Message;
                 Invalidate();
 
-                MessageBox.Show(this, "无法启动安装程序：\n\n" + ex.Message, EditionTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!_silent)
+                {
+                    MessageBox.Show(this, "无法启动安装程序：\n\n" + ex.Message, EditionTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
                 Close();
             });
         }
+    }
+
+    private static string QuoteArg(string arg)
+    {
+        if (string.IsNullOrEmpty(arg))
+        {
+            return "\"\"";
+        }
+
+        return arg.Any(char.IsWhiteSpace) || arg.Contains('"')
+            ? "\"" + arg.Replace("\"", "\\\"") + "\""
+            : arg;
     }
 
     private static string ExtractSevenZip(string dir)

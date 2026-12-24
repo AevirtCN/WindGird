@@ -78,6 +78,9 @@ public sealed class AppSettingsData
     /// <summary>V1.1.5：开机自动启动 WindGird（当前用户 Run 项，无需管理员）。</summary>
     public bool StartWithWindows { get; set; } = true;
 
+    /// <summary>V1.2.1：启动后自动检查 Release 是否有新版本（只检查并提示，不会自动下载或安装）。</summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+
     // ================= 首次启动引导（OOBE）与样本共享 =================
 
     /// <summary>是否已经完成首次启动引导。未完成时启动会先打开 OOBE。</summary>

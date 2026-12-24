@@ -10,7 +10,8 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>WindGird.Wpf</AssemblyName>
     <RootNamespace>WindGird.Wpf</RootNamespace>
-    <Version>1.2.0</Version>
+    <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
+    <Version>1.2.1</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
@@ -29,6 +30,9 @@
 
   <ItemGroup>
     <Compile Remove="GlassWindowHelper.Placeholder.cs" />
+    <!-- 把 WindGird Logo 嵌进 WPF 宿主：窗口/任务栏图标与 OOBE 品牌区共用真实 Logo -->
+    <Resource Include="..\Assets\WindGird.ico" Link="Assets\WindGird.ico" />
+    <Resource Include="..\Assets\WindGird-256.png" Link="Assets\WindGird-256.png" />
   </ItemGroup>
 
   <!-- 复用主程序的设置/账户/OAuth 服务源码，避免两套配置格式；

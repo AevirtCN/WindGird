@@ -120,6 +120,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool startWithWindows = true;
 
+    [ObservableProperty]
+    private bool autoCheckUpdates = true;
+
     private bool _loading;
 
     public IReadOnlyList<string> ModelNames { get; } = ModelCatalog.Models.Select(m => m.Name).ToList();
@@ -268,6 +271,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             LiquidGlassEnabled = c.LiquidGlassEnabled;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
             StartWithWindows = c.StartWithWindows;
+            AutoCheckUpdates = c.AutoCheckUpdates;
         }
         finally
         {
@@ -394,6 +398,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.LiquidGlassEnabled = LiquidGlassEnabled;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
         c.StartWithWindows = StartWithWindows;
+        c.AutoCheckUpdates = AutoCheckUpdates;
         c.Theme = ThemeIndex switch
         {
             1 => "Light",

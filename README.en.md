@@ -1,4 +1,4 @@
-# WindGird Plus 1.2.0 Beta
+# WindGird Plus 1.2.1
 
 ![Overview](docs/screenshots/app-overview.png)
 

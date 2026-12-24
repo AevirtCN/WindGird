@@ -250,6 +250,55 @@ public partial class App : Application
         StartRealtimeGuard();
         Services.Browser.BrowserDownloadGuard.Instance.Start();
         ToastCenter.Info("WindGird Plus 已启动", "实时防护、浏览器下载预检与 WPF 液态玻璃提示已就绪。", "clean");
+        StartBackgroundUpdateCheck();
+    }
+
+    /// <summary>
+    /// OTA 更新检查：启动 6 秒后在后台查询 Gitee / GitHub Release。
+    /// 只提示、不自动下载或安装；用户需要到“设置 → 关于”中确认后才会触发更新。
+    /// </summary>
+    private static void StartBackgroundUpdateCheck()
+    {
+        if (!AppSettings.Current.AutoCheckUpdates)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(6000).ConfigureAwait(false);
+                if (!AppSettings.Current.AutoCheckUpdates)
+                {
+                    return;
+                }
+
+                var result = await UpdateService.CheckAsync().ConfigureAwait(false);
+                if (result.HasUpdate && result.Release is { } release)
+                {
+                    Services.AuditLog.Write("update", "available", true,
+                        $"current={UpdateService.CurrentVersionText} latest={release.VersionText} source={release.Source}");
+                    Services.Wpf.WpfBridge.Toast(
+                        "发现 WindGird 新版本",
+                        $"v{release.VersionText} 已发布，可在“设置 → 关于”中查看并安装。",
+                        "info");
+                }
+            }
+            catch (Exception ex)
+            {
+                Services.AuditLog.Write("update", "background-check-failed", false, ex.Message);
+            }
+        });
+    }
+
+    /// <summary>OTA 更新启动后正常退出当前实例：停掉实时防护与托盘，交给静默安装覆盖并重启。</summary>
+    public static void ExitForUpdate()
+    {
+        Services.AuditLog.Write("app", "exit-for-update", true, string.Empty);
+        try { RealtimeGuard.Instance.Stop(); } catch { }
+        try { TrayLifecycle.Dispose(); } catch { }
+        Application.Current.Exit();
     }
 
     /// <summary>

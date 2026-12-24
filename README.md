@@ -1,10 +1,17 @@
-# WindGird Plus 1.2.0 Beta 公测版
+# WindGird Plus 1.2.1 公测版
 
 ![概览](docs/screenshots/app-overview.png)
 
 WindGird Plus 是一个本地恶意软件扫描客户端：**PE 特征提取、模型推理与深度检测全部在 C# 进程内完成**，不需要 Python，也不依赖云端沙箱。扫描、隔离、信任区与历史记录默认只保存在本机 `%LOCALAPPDATA%\WindGird`。
 
-当前版本：**1.2.0 Beta 公测版**（版本号以 1.0 为基线，按 `1.0.x`、`1.1.x`、`1.2.x` 递增）。
+当前版本：**1.2.1 公测版**（版本号以 1.0 为基线，按 `1.0.x`、`1.1.x`、`1.2.x` 递增）。
+
+### V1.2.1 更新要点
+
+- **OTA 热更新**：新增客户端在线更新流程 —— 启动后后台检查（可在设置里关闭），或在「设置 → 关于 → 软件更新」手动检查；从 Gitee（优先）/ GitHub Release 获取最新标准版安装包，下载到 `%LOCALAPPDATA%\WindGird\Updates`，校验体积与 WindGird 钉死发布证书的 Authenticode 签名后，以 `--silent` 静默覆盖安装并自动重启。只提示、不自动下载或安装；不会误装 For Development（内核驱动）版本。
+- **静默更新引导器**：`WindGirdPlusSetup.exe --silent --dir <安装目录> --launch` 现在完全隐藏引导窗并透传参数，供 OTA 与无人值守更新使用。
+- **OOBE 图标修复**：WPF OOBE 宿主与单文件引导器嵌入真实 `Assets/WindGird.ico` 与 `WindGird-256.png`，修正此前 OOBE 任务栏/窗口显示默认占位图标的问题；左侧品牌区改为真实 Logo。
+- **版本号**：主程序、安装器、WPF 宿主、Boot 引导器统一为 `1.2.1`。
 
 ### V1.2.0 更新要点
 
@@ -137,7 +144,7 @@ dotnet run --project tools\scan-harness\ScanHarness.csproj -c Release
 
 ## 使用说明
 
-1. 运行 Release 附件中的 `WindGirdPlusSetup-v1.2.0-Beta.exe`，按向导完成安装；安装包会安装本机根证书、桌面与开始菜单快捷方式、右键菜单和系统卸载项。
+1. 运行 Release 附件中的 `WindGirdPlusSetup-v1.2.1.exe`，按向导完成安装；安装包会安装本机根证书、桌面与开始菜单快捷方式、右键菜单和系统卸载项。
 2. 首次启动进入 OOBE，按需开启实时防护、模型强度、外观与样本上传授权。
 3. 在「扫描」页选择智能 / 全盘 / 自定义扫描；在「隔离区」查看与还原被隔离文件；在「信任区」管理按哈希放行的文件。
 4. 需要贡献样本时，先在设置中同意上传并绑定 GitHub / Gitee 账户，再在扫描结果或隔离区点击「提交样本」。

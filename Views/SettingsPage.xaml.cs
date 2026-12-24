@@ -13,6 +13,11 @@ public sealed partial class SettingsPage : Page
 {
     public SettingsViewModel ViewModel { get; } = new();
 
+    private UpdateRelease? _pendingUpdate;
+    private CancellationTokenSource? _updateCts;
+    private bool _checkingUpdate;
+    private bool _installingUpdate;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -46,6 +51,143 @@ public sealed partial class SettingsPage : Page
             AccountPanel.ReloadFromSettings();
             ViewModel.ShowStatusInfo("首次引导已完成，配置已保存。");
         }
+    }
+
+    // ================= OTA 热更新 =================
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync();
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (_checkingUpdate || _installingUpdate)
+        {
+            return;
+        }
+
+        _checkingUpdate = true;
+        CheckUpdateButton.IsEnabled = false;
+        UpdateActionPanel.Visibility = Visibility.Collapsed;
+        UpdateProgress.Visibility = Visibility.Collapsed;
+        UpdateProgress.Value = 0;
+        _pendingUpdate = null;
+        UpdateStatusText.Text = "正在检查更新…";
+
+        try
+        {
+            var result = await UpdateService.CheckAsync();
+            if (!result.HasUpdate || result.Release is null)
+            {
+                UpdateStatusText.Text = $"已是最新版本 v{UpdateService.CurrentVersionText}（检查源：{result.Source}）。";
+                return;
+            }
+
+            _pendingUpdate = result.Release;
+            UpdateStatusText.Text = $"发现新版本 v{_pendingUpdate.VersionText}（当前 v{UpdateService.CurrentVersionText}，来源：{_pendingUpdate.Source}）";
+            var notes = string.IsNullOrWhiteSpace(_pendingUpdate.Notes)
+                ? "（该版本未提供更新说明）"
+                : _pendingUpdate.Notes.Trim();
+            if (notes.Length > 520)
+            {
+                notes = notes[..520] + "…";
+            }
+            UpdateReleaseText.Text = "更新说明：" + notes;
+            UpdateActionPanel.Visibility = Visibility.Visible;
+            AuditLog.Write("update", "check", true, $"available={_pendingUpdate.VersionText} source={_pendingUpdate.Source}");
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "检查更新失败：" + ex.Message;
+            AuditLog.Write("update", "check-failed", false, ex.Message);
+        }
+        finally
+        {
+            _checkingUpdate = false;
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e) => await InstallPendingUpdateAsync();
+
+    private async Task InstallPendingUpdateAsync()
+    {
+        if (_pendingUpdate is null || _installingUpdate || _checkingUpdate)
+        {
+            return;
+        }
+
+        var release = _pendingUpdate;
+        var dialog = new ContentDialog
+        {
+            Title = $"安装 WindGird Plus 更新 v{release.VersionText}",
+            Content = "将下载标准版更新包（约 90 MB），校验 WindGird 发布证书的 Authenticode 签名后，启动静默安装覆盖当前目录。\n\n"
+                      + "安装过程中当前 WindGird 会退出，完成后自动重新启动。系统会弹出 UAC 管理员授权窗口；如果取消授权，更新不会执行。",
+            PrimaryButtonText = "下载并安装",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        _installingUpdate = true;
+        _updateCts = new CancellationTokenSource();
+        CheckUpdateButton.IsEnabled = false;
+        InstallUpdateButton.IsEnabled = false;
+        CancelUpdateButton.Visibility = Visibility.Visible;
+        UpdateProgress.Visibility = Visibility.Visible;
+        UpdateProgress.Value = 0;
+
+        try
+        {
+            var progress = new Progress<UpdateDownloadProgress>(p =>
+            {
+                UpdateProgress.Value = Math.Clamp(p.Percent, 0, 100);
+                var size = p.Total > 0
+                    ? $"{p.Downloaded / 1048576.0:0.0} / {p.Total / 1048576.0:0.0} MB"
+                    : $"{p.Downloaded / 1048576.0:0.0} MB";
+                UpdateStatusText.Text = $"{p.Phase} {p.Percent:0.0}%（{size}）";
+            });
+
+            var installerPath = await UpdateService.DownloadAsync(release, progress, _updateCts.Token);
+            UpdateProgress.Value = 100;
+            UpdateStatusText.Text = "更新包签名校验通过，正在启动安装程序（请在 UAC 窗口选择“是”）…";
+            UpdateService.ApplyUpdate(installerPath);
+
+            // 给安装引导器留出启动时间，然后正常退出当前实例，由静默安装覆盖文件并重新拉起。
+            await Task.Delay(900);
+            App.ExitForUpdate();
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateStatusText.Text = "已取消下载更新。";
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            UpdateStatusText.Text = "已取消管理员授权，更新未执行。";
+            AuditLog.Write("update", "uac-cancelled", true, release.VersionText);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "更新失败：" + ex.Message;
+            AuditLog.Write("update", "failed", false, ex.Message);
+        }
+        finally
+        {
+            _installingUpdate = false;
+            _updateCts?.Dispose();
+            _updateCts = null;
+            CheckUpdateButton.IsEnabled = true;
+            InstallUpdateButton.IsEnabled = true;
+            CancelUpdateButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void CancelUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        try { _updateCts?.Cancel(); }
+        catch { }
     }
 
     private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
