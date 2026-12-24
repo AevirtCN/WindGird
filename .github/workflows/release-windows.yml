@@ -110,8 +110,8 @@ jobs:
           if (Test-Path $archive) { Remove-Item $archive -Force }
           Push-Location 'dist\merged'
           try {
-            & $sevenZip a -t7z -mx=9 -m0=BCJ2 -m1=LZMA2:d=96m -m2=LZMA2:d=64m -m3=LZMA2:d=64m `
-              -mb0:1 -mb0s1:2 -mb0s2:3 -ms=on -mmt=on $archive '.\*'
+            & $sevenZip a -t7z -mx=9 -m0=BCJ2 -m1=LZMA2:d=192m -m2=LZMA2:d=64m -m3=LZMA2:d=64m `
+              -mb0:1 -mb0s1:2 -mb0s2:3 -ms=on -mmt=1 -mx=9 $archive '.\*'
             if ($LASTEXITCODE -ne 0) { throw "7z failed ($LASTEXITCODE)" }
           }
           finally { Pop-Location }
