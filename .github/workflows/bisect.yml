@@ -100,3 +100,21 @@ jobs:
           pwsh -NoProfile -File tools\build-merged.ps1
           if ($LASTEXITCODE -ne 0) { throw 'build-merged failed' }
 
+      - name: Compress payload with 7-Zip (single-layer BCJ2 + LZMA2)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          if (-not (Test-Path $sevenZip)) { throw '7-Zip not found on runner' }
+          $archive = (Join-Path $PWD 'dist\setup-payload.7z')
+          if (Test-Path $archive) { Remove-Item $archive -Force }
+          Push-Location 'dist\merged'
+          try {
+            & $sevenZip a -t7z -mx=9 -m0=BCJ2 -m1=LZMA2:d=96m -m2=LZMA2:d=64m -m3=LZMA2:d=64m `
+              -mb0:1 -mb0s1:2 -mb0s2:3 -ms=on -mmt=on $archive '.\*'
+            if ($LASTEXITCODE -ne 0) { throw "7z failed ($LASTEXITCODE)" }
+          }
+          finally { Pop-Location }
+          $len = (Get-Item $archive).Length
+          Write-Host ("payload.7z: {0:N1} MB" -f ($len / 1MB))
+
