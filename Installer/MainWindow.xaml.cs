@@ -452,7 +452,7 @@ public sealed partial class MainWindow : Window
         backupPanel.Children.Add(dirRow);
         backupPanel.Children.Add(new TextBlock
         {
-            Text = "备份文件名为 WindGirdConfigBackup-日期-时间.bin（ZIP 容器，扩展名 .bin），不包含 OTA 下载缓存。",
+            Text = "备份文件名为 WindGirdConfigBackup-日期-时间.bin（ZIP 容器，扩展名 .bin）。只备份配置（设置/历史/信任区/登录凭据等），不包含隔离区样本、沙箱临时文件与 OTA 下载缓存。",
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Foreground = Hex("#7A8797")

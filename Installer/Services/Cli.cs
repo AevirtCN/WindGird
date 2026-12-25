@@ -8,6 +8,7 @@ namespace WindGird.Setup.Services;
 ///   WindGirdSetup.exe --silent [--dir 路径] [--install-mode update|fresh] [--backup-dir 目录] ...
 ///   WindGirdSetup.exe --uninstall [--dir 路径]
 ///   WindGirdSetup.exe --restore-config 备份.bin
+///   WindGirdSetup.exe --backup-config 存储目录
 ///   For Development 版静默安装必须额外加 --accept-dev-risk（BitLocker 开启时还要加 --accept-bitlocker-risk），
 ///   否则直接拒绝安装 —— 无人值守场景也不能在没有明示确认的情况下打开 testsigning。
 /// 所有输出同时写到 %TEMP%\WindGirdSetup-cli.log，方便拿日志排查。
@@ -36,6 +37,7 @@ internal static class Cli
                 Say("           [--no-cert] [--no-desk] [--no-menu] [--launch]");
                 Say("  --uninstall [--dir 路径]");
                 Say("  --restore-config 备份.bin        从 .bin 配置备份恢复用户配置");
+                Say("  --backup-config 目录            立刻把当前用户配置备份为 .bin");
                 Say("  For Development 版额外参数：");
                 Say("    --accept-dev-risk          确认已知晓测试签名模式会导致部分游戏/反作弊无法运行");
                 Say("    --accept-bitlocker-risk    BitLocker 开启时确认已备份恢复密钥（否则拒绝安装）");
@@ -48,8 +50,9 @@ internal static class Cli
             var verifyOnly = args.Any(a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase));
             var dryRun = args.Any(a => a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase));
             string? restorePath = null;
+            string? backupPathArg = null;
 
-            for (var i = 1; i < args.Length; i++)
+            for (var i = 0; i < args.Length; i++)
             {
                 switch (args[i].ToLowerInvariant())
                 {
@@ -64,6 +67,9 @@ internal static class Cli
                         break;
                     case "--restore-config" when i + 1 < args.Length:
                         restorePath = args[++i];
+                        break;
+                    case "--backup-config" when i + 1 < args.Length:
+                        backupPathArg = args[++i];
                         break;
                     case "--no-cert":
                         options.InstallCertificate = false;
@@ -95,10 +101,17 @@ internal static class Cli
                 }
             });
 
+            if (backupPathArg is not null)
+            {
+                var backup = UserDataBackup.Backup(backupPathArg, Say);
+                Say($"配置备份成功：{backup.FilePath}（{backup.FileCount} 个文件，{backup.Bytes / 1024.0 / 1024.0:0.0} MB）。");
+                return 0;
+            }
+
             if (restorePath is not null)
             {
-                var result = UserDataBackup.Restore(restorePath, Say);
-                Say($"配置恢复成功：{result.FileCount} 个文件，{result.Bytes / 1024.0 / 1024.0:0.0} MB（备份版本 {result.AppVersion}，创建于 {result.CreatedUtc}）。");
+                var restored = UserDataBackup.Restore(restorePath, Say);
+                Say($"配置恢复成功：{restored.FileCount} 个文件，{restored.Bytes / 1024.0 / 1024.0:0.0} MB（备份版本 {restored.AppVersion}，创建于 {restored.CreatedUtc}）。");
                 return 0;
             }
 
@@ -248,3 +261,6 @@ internal static class Cli
         }
     }
 }
+
+
+

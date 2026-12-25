@@ -23,9 +23,9 @@ internal sealed record RestoreResult(int FileCount, long Bytes, string AppVersio
 /// <summary>
 /// 旧安装检测与用户配置备份/恢复。
 /// 备份文件是一个标准 ZIP 容器（扩展名为 .bin，内含 windgird-backup.json 清单）：
-///   local/    ← %LOCALAPPDATA%\WindGird（设置、历史、隔离区、信任区、OAuth 凭据等）
+///   local/    ← %LOCALAPPDATA%\WindGird（设置、历史、信任区、OAuth 凭据等配置）
 ///   roaming/  ← %APPDATA%\WindGird（如有）
-/// 不含 Updates\ 下的 OTA 下载缓存。
+/// 不含 Updates\（OTA 下载缓存）、Sandbox\（沙箱临时文件）、quarantine\（隔离区样本）。
 /// </summary>
 internal static class UserDataBackup
 {
@@ -190,7 +190,7 @@ internal static class UserDataBackup
                     createdUtc = DateTime.UtcNow.ToString("o"),
                     appVersion,
                     machine = Environment.MachineName,
-                    note = "WindGird 用户配置备份（ZIP 容器，扩展名 .bin）"
+                    note = "WindGird 用户配置备份（ZIP 容器，扩展名 .bin；不含隔离区样本、沙箱临时文件与 OTA 下载缓存）"
                 }, new JsonSerializerOptions { WriteIndented = true }));
             }
 
@@ -198,8 +198,14 @@ internal static class UserDataBackup
             if (Directory.Exists(UserDataDir))
             {
                 report?.Invoke("正在压缩用户配置（%LOCALAPPDATA%\\WindGird）…");
+                var excludeDirs = new[]
+                {
+                    Path.Combine(UserDataDir, "Updates"),
+                    Path.Combine(UserDataDir, "Sandbox"),
+                    Path.Combine(UserDataDir, "quarantine")
+                };
                 AddDirectory(zip, UserDataDir, "local", ref count, ref bytes,
-                    path => !IsUnder(path, Path.Combine(UserDataDir, "Updates")));
+                    path => !excludeDirs.Any(d => IsUnder(path, d)));
             }
 
             // 3) %APPDATA%\WindGird
@@ -324,7 +330,8 @@ internal static class UserDataBackup
             StopRunningInstances();
 
             report?.Invoke("正在恢复用户配置到 %LOCALAPPDATA%\\WindGird …");
-            ReplaceDirectory(localStage, UserDataDir);
+            // 配置备份不包含隔离区样本 / 沙箱临时文件 / OTA 缓存，恢复时保留本机已有的这些目录
+            ReplaceDirectory(localStage, UserDataDir, new[] { "quarantine", "Sandbox", "Updates" });
 
             if (Directory.EnumerateFileSystemEntries(roamingStage).Any())
             {
@@ -339,7 +346,7 @@ internal static class UserDataBackup
         }
     }
 
-    private static void ReplaceDirectory(string staged, string destination)
+    private static void ReplaceDirectory(string staged, string destination, string[]? preserveDirs = null)
     {
         var backupOld = destination + ".old-" + Guid.NewGuid().ToString("N")[..8];
         var hadOld = Directory.Exists(destination);
@@ -352,6 +359,20 @@ internal static class UserDataBackup
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             CopyDirectory(staged, destination);
+
+            if (hadOld && preserveDirs is not null)
+            {
+                foreach (var name in preserveDirs)
+                {
+                    var src = Path.Combine(backupOld, name);
+                    var dst = Path.Combine(destination, name);
+                    if (Directory.Exists(src) && !Directory.Exists(dst))
+                    {
+                        Directory.Move(src, dst);
+                    }
+                }
+            }
+
             if (hadOld)
             {
                 try { Directory.Delete(backupOld, true); } catch { }
@@ -362,6 +383,19 @@ internal static class UserDataBackup
             // 恢复失败时尽量把原配置放回去
             try
             {
+                if (hadOld && Directory.Exists(backupOld) && preserveDirs is not null)
+                {
+                    foreach (var name in preserveDirs)
+                    {
+                        var moved = Path.Combine(destination, name);
+                        var back = Path.Combine(backupOld, name);
+                        if (Directory.Exists(moved) && !Directory.Exists(back))
+                        {
+                            Directory.Move(moved, back);
+                        }
+                    }
+                }
+
                 if (Directory.Exists(destination))
                 {
                     Directory.Delete(destination, true);

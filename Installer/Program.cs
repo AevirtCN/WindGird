@@ -42,6 +42,7 @@ public static class Program
             var cliMode = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase))
                           || args.Any(a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase))
                           || args.Any(a => a.Equals("--restore-config", StringComparison.OrdinalIgnoreCase))
+                          || args.Any(a => a.Equals("--backup-config", StringComparison.OrdinalIgnoreCase))
                           || args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreCase))
                           || args.Any(a => a.Equals("-h", StringComparison.OrdinalIgnoreCase));
             if (cliMode)

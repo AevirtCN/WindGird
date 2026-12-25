@@ -311,7 +311,8 @@ public partial class App : Application
                 }
 
                 // mode == auto
-                if (UpdateService.ShouldThrottleAuto(release.VersionText, "auto", TimeSpan.FromHours(6)))
+                if (UpdateService.ShouldThrottleAuto(release.VersionText, "auto", TimeSpan.FromHours(6)) ||
+                    UpdateService.ShouldThrottleAuto(release.VersionText, "auto-cancel", TimeSpan.FromHours(1)))
                 {
                     return;
                 }
@@ -322,7 +323,6 @@ public partial class App : Application
                     "info");
 
                 var installerPath = await UpdateService.DownloadAsync(release).ConfigureAwait(false);
-                UpdateService.MarkAutoAction(release.VersionText, "auto");
                 Services.AuditLog.Write("update", "auto-install-start", true, $"version={release.VersionText}");
 
                 Services.Wpf.WpfBridge.Toast(
@@ -345,6 +345,7 @@ public partial class App : Application
         try
         {
             UpdateService.ApplyUpdate(installerPath);
+            UpdateService.MarkAutoAction(release.VersionText, fromAutoPrompt ? "prompt-installed" : "auto");
             // 给安装引导器留出启动时间，然后正常退出当前实例，由静默安装覆盖文件并重新拉起。
             _ = Task.Run(async () =>
             {
@@ -362,14 +363,16 @@ public partial class App : Application
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
             Services.AuditLog.Write("update", "uac-cancelled", true, release.VersionText);
+            UpdateService.MarkAutoAction(release.VersionText, "auto-cancel");
             Services.Wpf.WpfBridge.Toast(
                 "更新已取消",
-                $"未获得管理员授权，v{release.VersionText} 未安装。下次启动或到“设置 → 关于”中可再次更新。",
+                $"未获得管理员授权，v{release.VersionText} 未安装。1 小时内不再自动提示，也可到“设置 → 关于”中手动更新。",
                 "warning");
         }
         catch (Exception ex)
         {
             Services.AuditLog.Write("update", "auto-install-failed", false, ex.Message);
+            UpdateService.MarkAutoAction(release.VersionText, "auto-cancel");
             Services.Wpf.WpfBridge.Toast(
                 "自动更新失败",
                 ex.Message + "\n可在“设置 → 关于”中手动检查并安装。",
