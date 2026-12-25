@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Windows.Storage;
 using Windows.Storage.Pickers;
 using WindGird.Setup.Services;
 
@@ -22,6 +23,9 @@ public sealed partial class MainWindow : Window
     private bool _devBlocked;
     private bool _bitLockerConfirmed;
     private DevEnvInfo? _devEnv;
+    private string _installMode = "update";
+    private string? _backupDir;
+    private bool _modeResolved;
 
     private const int Width_ = 940;
     private const int CompactHeight_ = 654;
@@ -59,6 +63,16 @@ public sealed partial class MainWindow : Window
         var dir = ReadArg(args, "--dir");
         PathBox.Text = string.IsNullOrWhiteSpace(dir) ? new InstallOptions().TargetDir : dir!;
 
+        // 提权重启后把已选择的安装方式带回来
+        var modeArg = ReadArg(args, "--install-mode");
+        if (!string.IsNullOrWhiteSpace(modeArg))
+        {
+            _installMode = modeArg!.Trim().Equals("fresh", StringComparison.OrdinalIgnoreCase) ? "fresh" : "update";
+        }
+
+        _backupDir = ReadArg(args, "--backup-dir");
+        _modeResolved = args.Any(a => a.Equals("--resume", StringComparison.OrdinalIgnoreCase));
+
         // 提权重启时把上一轮界面上的选项带回来，别悄悄恢复默认值
         if (args.Any(a => a.Equals("--no-cert", StringComparison.OrdinalIgnoreCase)))
         {
@@ -95,6 +109,17 @@ public sealed partial class MainWindow : Window
         else
         {
             AppendLog("已获得管理员权限。");
+        }
+
+        // 普通启动：先检测是否已安装，让用户选择更新安装 / 全新安装 / 恢复我的配置
+        if (!_modeResolved)
+        {
+            InstallButton.IsEnabled = false;
+            RootGrid.Loaded += OnRootLoadedForMode;
+        }
+        else
+        {
+            ApplyModeUi();
         }
 
         // 提权重启后带 --resume：界面一显示就自动继续安装，不需要用户再点一次
@@ -245,7 +270,406 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        InstallButton.IsEnabled = DevConfirmCheck.IsChecked == true && !_devBlocked;
+        InstallButton.IsEnabled = _modeResolved && DevConfirmCheck.IsChecked == true && !_devBlocked;
+    }
+
+    // ================= 安装方式选择（检测已安装版本 / 全新安装 / 更新安装 / 恢复配置）=================
+
+    private async void OnRootLoadedForMode(object sender, RoutedEventArgs e)
+    {
+        RootGrid.Loaded -= OnRootLoadedForMode;
+        try
+        {
+            var resolved = await ResolveModeInteractiveAsync();
+            if (!resolved)
+            {
+                Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            NotifyUnexpectedError(ex);
+        }
+    }
+
+    private async Task<bool> ResolveModeInteractiveAsync()
+    {
+        while (true)
+        {
+            var info = UserDataBackup.Detect(PathBox.Text);
+            if (info.Installed && !string.IsNullOrWhiteSpace(info.TargetDir))
+            {
+                PathBox.Text = info.TargetDir;
+                AppendLog($"检测到已安装 WindGird{(info.IsDevelopment ? " For Development" : " Plus")} v{info.Version}：{info.TargetDir}");
+            }
+
+            var choice = await AskModeAsync(info);
+            if (choice is null)
+            {
+                return false;
+            }
+
+            if (choice == "update")
+            {
+                _installMode = "update";
+                _backupDir = null;
+                _modeResolved = true;
+                ApplyModeUi();
+                AppendLog("已选择：更新安装（仅替换有变化的文件，保留现有配置）。");
+                return true;
+            }
+
+            if (choice == "fresh")
+            {
+                string? backupDir = null;
+                if (info.Installed || info.HasUserData)
+                {
+                    var options = await AskFreshOptionsAsync(info);
+                    if (!options.Confirmed)
+                    {
+                        continue; // 返回上一步重新选择
+                    }
+
+                    backupDir = options.BackupDir;
+                }
+
+                _installMode = "fresh";
+                _backupDir = backupDir;
+                _modeResolved = true;
+                ApplyModeUi();
+                AppendLog(backupDir is null
+                    ? "已选择：全新安装（将彻底删除旧程序与全部用户配置）。"
+                    : $"已选择：全新安装，并先把原配置备份到：{backupDir}");
+                return true;
+            }
+
+            // restore
+            var binPath = await PickBackupFileAsync();
+            if (binPath is null)
+            {
+                continue; // 取消选文件，回到方式选择
+            }
+
+            await RunRestoreAsync(binPath);
+            return true; // 恢复结果留在窗口里展示；点“关闭/启动”由 _finished 分支处理
+        }
+    }
+
+    private async Task<string?> AskModeAsync(ExistingInstallInfo info)
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        if (info.Installed)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"检测到已安装 WindGird{(info.IsDevelopment ? " For Development" : " Plus")} v{info.Version}\n安装位置：{info.TargetDir}\n\n请选择本次要执行的操作：",
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+        else
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = info.HasUserData
+                    ? "未检测到已安装的程序，但本机存在 WindGird 用户配置。请选择本次要执行的操作："
+                    : "请选择本次要执行的操作：",
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var radios = new RadioButtons();
+        if (info.Installed)
+        {
+            radios.Items.Add("更新安装（推荐）：仅替换有变化的程序文件，保留现有程序与用户配置");
+        }
+
+        radios.Items.Add("全新安装：彻底删除原程序与全部用户配置（可选先备份配置为 .bin）");
+        radios.Items.Add("恢复我的配置：选择之前备份的 .bin 文件，把用户配置恢复到本机");
+        radios.SelectedIndex = 0;
+
+        panel.Children.Add(radios);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = info.Installed ? "检测到已安装的 WindGird" : "WindGird Plus 安装程序",
+            Content = panel,
+            PrimaryButtonText = "下一步",
+            CloseButtonText = "退出安装",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return null;
+        }
+
+        var index = radios.SelectedIndex;
+        if (info.Installed)
+        {
+            return index switch { 0 => "update", 1 => "fresh", 2 => "restore", _ => "update" };
+        }
+
+        return index switch { 0 => "fresh", 1 => "restore", _ => "fresh" };
+    }
+
+    private async Task<(bool Confirmed, string? BackupDir)> AskFreshOptionsAsync(ExistingInstallInfo info)
+    {
+        var DEFAULT_DIR = UserDataBackup.DefaultBackupDirectory;
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "全新安装会彻底删除旧程序与全部用户配置（settings.json、历史、隔离区、信任区、OAuth 凭据等），此操作无法撤销。",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Hex("#B3261E")
+        });
+
+        var keepCheck = new CheckBox
+        {
+            Content = "保留原配置：先把原配置全部压缩为 .bin 备份，之后再运行安装程序选择“恢复我的配置”即可恢复",
+            IsChecked = true
+        };
+        panel.Children.Add(keepCheck);
+
+        var dirLabel = new TextBlock { Text = "备份存储目录：", FontSize = 12 };
+        var dirBox = new TextBox
+        {
+            Text = DEFAULT_DIR,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 12
+        };
+        var browseButton = new Button { Content = "选择目录…" };
+        var dirRow = new Grid { ColumnSpacing = 8 };
+        dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(dirBox, 0);
+        Grid.SetColumn(browseButton, 1);
+        dirRow.Children.Add(dirBox);
+        dirRow.Children.Add(browseButton);
+
+        var backupPanel = new StackPanel { Spacing = 6 };
+        backupPanel.Children.Add(dirLabel);
+        backupPanel.Children.Add(dirRow);
+        backupPanel.Children.Add(new TextBlock
+        {
+            Text = "备份文件名为 WindGirdConfigBackup-日期-时间.bin（ZIP 容器，扩展名 .bin），不包含 OTA 下载缓存。",
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Hex("#7A8797")
+        });
+        panel.Children.Add(backupPanel);
+
+        var errorText = new TextBlock
+        {
+            Foreground = Hex("#B3261E"),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed
+        };
+        panel.Children.Add(errorText);
+
+        void Sync()
+        {
+            var on = keepCheck.IsChecked == true;
+            backupPanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            errorText.Visibility = Visibility.Collapsed;
+        }
+
+        keepCheck.Checked += (_, _) => Sync();
+        keepCheck.Unchecked += (_, _) => Sync();
+        Sync();
+
+        browseButton.Click += async (_, _) =>
+        {
+            try
+            {
+                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+                picker.FileTypeFilter.Add("*");
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                var folder = await picker.PickSingleFolderAsync();
+                if (folder is not null)
+                {
+                    dirBox.Text = folder.Path;
+                    errorText.Visibility = Visibility.Collapsed;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorText.Text = "选择目录失败：" + ex.Message;
+                errorText.Visibility = Visibility.Visible;
+            }
+        };
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = "全新安装选项",
+            Content = panel,
+            PrimaryButtonText = "确认全新安装",
+            CloseButtonText = "返回上一步",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            if (keepCheck.IsChecked != true)
+            {
+                return;
+            }
+
+            var path = (dirBox.Text ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                errorText.Text = "请选择配置备份的存储目录，或取消勾选“保留原配置”。";
+                errorText.Visibility = Visibility.Visible;
+                args.Cancel = true;
+                return;
+            }
+
+            try
+            {
+                var full = Path.GetFullPath(path);
+                var userData = Path.GetFullPath(UserDataBackup.UserDataDir)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var roaming = Path.GetFullPath(UserDataBackup.RoamingDataDir)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        .Equals(userData, StringComparison.OrdinalIgnoreCase) ||
+                    full.StartsWith(userData + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                    full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        .Equals(roaming, StringComparison.OrdinalIgnoreCase) ||
+                    full.StartsWith(roaming + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    errorText.Text = "备份目录不能在 WindGird 用户配置目录里（全新安装会清空该目录），请换一个目录。";
+                    errorText.Visibility = Visibility.Visible;
+                    args.Cancel = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorText.Text = "备份目录无效：" + ex.Message;
+                errorText.Visibility = Visibility.Visible;
+                args.Cancel = true;
+            }
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return (false, null);
+        }
+
+        return (true, keepCheck.IsChecked == true ? dirBox.Text.Trim() : null);
+    }
+
+    private async Task<string?> PickBackupFileAsync()
+    {
+        try
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeFilter.Add(".bin");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            var file = await picker.PickSingleFileAsync();
+            return file?.Path;
+        }
+        catch (Exception ex)
+        {
+            AppendLog("选择备份文件失败：" + ex.Message);
+            return null;
+        }
+    }
+
+    private async Task RunRestoreAsync(string binPath)
+    {
+        try
+        {
+            _installing = true;
+            _finished = false;
+            InstallButton.IsEnabled = false;
+            Browse2Disable(true);
+            SetBusy(true);
+            DoneIcon.Visibility = Visibility.Collapsed;
+            Bar.Value = 0;
+            _step = -1;
+            SetSteps(0);
+            StatusText.Text = "正在恢复用户配置…";
+            PercentText.Text = "0%";
+            LogExpander.IsExpanded = true;
+
+            void UiLog(string message)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    AppendLog(message);
+                    StatusText.Text = message;
+                });
+            }
+
+            var result = await Task.Run(() => UserDataBackup.Restore(binPath, UiLog));
+
+            _installing = false;
+            SetBusy(false);
+            _finished = true;
+            SetSteps(4);
+            AnimateBar(100);
+            PercentText.Text = "100%";
+            ShowDoneMark();
+
+            var info = UserDataBackup.Detect(PathBox.Text);
+            _installedExe = info.Installed ? Path.Combine(info.TargetDir, "WindGird.exe") : string.Empty;
+            StatusText.Text = $"配置已恢复：{result.FileCount} 个文件（{result.Bytes / 1024.0 / 1024.0:0.0} MB）";
+            AppendLog($"配置恢复成功：{result.FileCount} 个文件，备份创建于 {result.CreatedUtc}（版本 {result.AppVersion}）。");
+            InstallButton.Content = string.IsNullOrEmpty(_installedExe) ? "关闭" : "启动 WindGird";
+            InstallButton.IsEnabled = true;
+            CancelButton.Content = "关闭";
+            LogExpander.IsExpanded = false;
+        }
+        catch (Exception ex)
+        {
+            _installing = false;
+            _finished = true;
+            SetBusy(false);
+            SetupLog.Error("恢复配置失败", ex);
+            MarkStepFailed();
+            StatusText.Text = "恢复配置失败：" + ex.Message;
+            AppendLog("恢复配置失败：" + ex.Message);
+            InstallButton.Content = "关闭";
+            InstallButton.IsEnabled = true;
+            Browse2Disable(false);
+        }
+    }
+
+    private void ApplyModeUi()
+    {
+        try
+        {
+            if (_installMode == "fresh")
+            {
+                InstallButton.Content = "开始全新安装";
+                StatusText.Text = string.IsNullOrWhiteSpace(_backupDir)
+                    ? "准备全新安装：将彻底删除旧程序与全部用户配置。"
+                    : "准备全新安装：将先把原配置备份为 .bin，再彻底删除旧程序与用户配置。";
+            }
+            else
+            {
+                InstallButton.Content = "开始更新安装";
+                StatusText.Text = "准备更新安装：仅替换有变化的文件，保留现有配置。";
+            }
+
+            if (_isDev)
+            {
+                RefreshInstallButtonForDev();
+            }
+            else
+            {
+                InstallButton.IsEnabled = !_installing && !_finished;
+            }
+        }
+        catch
+        {
+            // 忽略
+        }
     }
 
     private async void OnRootLoadedForResume(object sender, RoutedEventArgs e)
@@ -346,7 +770,9 @@ public sealed partial class MainWindow : Window
         StartMenuShortcut = MenuCheck.IsChecked == true,
         RegisterShellMenu = ShellCheck.IsChecked == true,
         DevRiskAccepted = _isDev && DevConfirmCheck.IsChecked == true,
-        BitLockerRiskAccepted = _isDev && _bitLockerConfirmed
+        BitLockerRiskAccepted = _isDev && _bitLockerConfirmed,
+        InstallMode = _installMode,
+        BackupDir = _backupDir
     };
 
     // ================= 动效小工具 =================
@@ -580,7 +1006,7 @@ public sealed partial class MainWindow : Window
 
     private async Task StartInstallAsync()
     {
-        if (_installing)
+        if (_installing || !_modeResolved)
         {
             return;
         }
@@ -690,6 +1116,12 @@ public sealed partial class MainWindow : Window
             if (!options.RegisterShellMenu) sb.Append(" --no-shell");
             if (options.DevRiskAccepted) sb.Append(" --dev-confirmed");
             if (options.BitLockerRiskAccepted) sb.Append(" --bitlocker-confirmed");
+            if (options.IsFreshInstall) sb.Append(" --install-mode fresh");
+            else sb.Append(" --install-mode update");
+            if (!string.IsNullOrWhiteSpace(options.BackupDir))
+            {
+                sb.Append(" --backup-dir ").Append(Quote(options.BackupDir!));
+            }
 
             var exe = Environment.ProcessPath!;
             var startInfo = new ProcessStartInfo(exe)
@@ -851,7 +1283,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            if (File.Exists(_installedExe))
+            if (!string.IsNullOrWhiteSpace(_installedExe) && File.Exists(_installedExe))
             {
                 Process.Start(new ProcessStartInfo(_installedExe)
                 {

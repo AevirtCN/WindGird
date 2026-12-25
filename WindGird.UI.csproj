@@ -9,10 +9,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 程序图标（EXE 资源 + 任务栏/标题栏） -->
     <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.2.3</Version>
-    <AssemblyVersion>1.2.3.0</AssemblyVersion>
-    <FileVersion>1.2.3.0</FileVersion>
-    <InformationalVersion>1.2.3 公测版</InformationalVersion>
+    <Version>1.2.4</Version>
+    <AssemblyVersion>1.2.4.0</AssemblyVersion>
+    <FileVersion>1.2.4.0</FileVersion>
+    <InformationalVersion>1.2.4 公测版</InformationalVersion>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
 

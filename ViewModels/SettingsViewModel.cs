@@ -121,7 +121,15 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool startWithWindows = true;
 
     [ObservableProperty]
-    private bool autoCheckUpdates = true;
+    [NotifyPropertyChangedFor(nameof(UpdateModeDescription))]
+    private int updateModeIndex;
+
+    public string UpdateModeDescription => UpdateModeIndex switch
+    {
+        0 => "默认：启动后自动检查、自动下载，校验 WindGird 发布证书签名后自动静默安装并重启（如出现 UAC 请选择“是”）。",
+        1 => "启动后自动检查并在后台下载，校验签名通过后弹窗提示；只有你点击“立即安装”才会安装并重启。",
+        _ => "关闭自动更新：不会自动检查、下载或安装。仍可在本页点击“检查更新”手动安装。"
+    };
 
     private bool _loading;
 
@@ -271,7 +279,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             LiquidGlassEnabled = c.LiquidGlassEnabled;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
             StartWithWindows = c.StartWithWindows;
-            AutoCheckUpdates = c.AutoCheckUpdates;
+            UpdateModeIndex = string.Equals(c.UpdateMode, "prompt", StringComparison.OrdinalIgnoreCase)
+                ? 1
+                : string.Equals(c.UpdateMode, "off", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
         }
         finally
         {
@@ -398,7 +408,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.LiquidGlassEnabled = LiquidGlassEnabled;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
         c.StartWithWindows = StartWithWindows;
-        c.AutoCheckUpdates = AutoCheckUpdates;
+        c.UpdateMode = UpdateModeIndex switch
+        {
+            1 => "prompt",
+            2 => "off",
+            _ => "auto"
+        };
+        c.AutoCheckUpdates = c.UpdateMode != "off";
         c.Theme = ThemeIndex switch
         {
             1 => "Light",

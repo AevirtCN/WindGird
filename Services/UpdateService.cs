@@ -38,13 +38,21 @@ public sealed record UpdateDownloadProgress(long Downloaded, long Total, double 
 /// 2) 只选择标准版 WindGird Plus 安装包，不碰 For Development 版本；
 /// 3) 下载到 %LOCALAPPDATA%\WindGird\Updates，校验体积与 WindGird 钉死证书的 Authenticode 签名；
 /// 4) 以管理员权限启动单文件安装包的 --silent 模式覆盖当前安装目录，安装完成后自动重启。
-/// 整个流程不会下载未经签名认证的可执行文件，也不会自动安装：必须由用户在设置页确认触发。
+/// 整个流程不会下载未经签名认证的可执行文件。
+/// 更新策略（AppSettings.UpdateMode）：
+///   auto   = 自动检查 + 自动下载 + 校验签名后自动安装（默认）；
+///   prompt = 自动检查 + 后台自动下载，校验通过后提示用户点击安装；
+///   off    = 不自动检查（设置页仍可手动检查/安装）。
 /// </summary>
 public static class UpdateService
 {
     private const string GiteeReleasesUrl = "https://gitee.com/api/v5/repos/aevirtcn/windgird/releases?per_page=100";
     private const string GitHubReleasesUrl = "https://api.github.com/repos/AevirtCN/WindGird/releases?per_page=100";
     private const string UserAgent = "WindGird-OTA";
+
+    public const string ModeAuto = "auto";
+    public const string ModePrompt = "prompt";
+    public const string ModeOff = "off";
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -60,6 +68,67 @@ public static class UpdateService
     public static string CurrentVersionText => CurrentVersion.Major + "." + CurrentVersion.Minor + "." + CurrentVersion.Build;
 
     public static string UpdatesDirectory => Path.Combine(AppSettings.DataDirectory, "Updates");
+
+    public static string CurrentMode
+    {
+        get
+        {
+            var mode = (AppSettings.Current.UpdateMode ?? ModeAuto).Trim().ToLowerInvariant();
+            return mode is ModeAuto or ModePrompt or ModeOff ? mode : ModeAuto;
+        }
+    }
+
+    /// <summary>启动时是否应该自动检查更新。</summary>
+    public static bool AutoCheckEnabled => CurrentMode != ModeOff;
+
+    /// <summary>启动时是否应该自动安装（无需用户点击）。</summary>
+    public static bool AutoInstallEnabled => CurrentMode == ModeAuto;
+
+    /// <summary>自动下载后是否只提示用户安装。</summary>
+    public static bool AutoDownloadPromptEnabled => CurrentMode == ModePrompt;
+
+    private static string AutoStatePath => Path.Combine(UpdatesDirectory, "auto-state.txt");
+
+    /// <summary>同一版本在冷却时间内不重复自动安装/弹窗，避免 UAC 被取消后每次启动都弹。</summary>
+    public static bool ShouldThrottleAuto(string version, string action, TimeSpan cooldown)
+    {
+        try
+        {
+            if (!File.Exists(AutoStatePath))
+            {
+                return false;
+            }
+
+            var text = File.ReadAllText(AutoStatePath).Trim();
+            var parts = text.Split('|');
+            if (parts.Length == 3 &&
+                string.Equals(parts[0], version, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(parts[1], action, StringComparison.OrdinalIgnoreCase) &&
+                DateTimeOffset.TryParse(parts[2], out var when))
+            {
+                return DateTimeOffset.UtcNow - when < cooldown;
+            }
+        }
+        catch
+        {
+            // 读状态失败不影响更新
+        }
+
+        return false;
+    }
+
+    public static void MarkAutoAction(string version, string action)
+    {
+        try
+        {
+            Directory.CreateDirectory(UpdatesDirectory);
+            File.WriteAllText(AutoStatePath, $"{version}|{action}|{DateTimeOffset.UtcNow:o}");
+        }
+        catch
+        {
+            // 状态记录失败不影响更新
+        }
+    }
 
     private static HttpClient CreateHttpClient()
     {
@@ -289,6 +358,27 @@ public static class UpdateService
         Directory.CreateDirectory(UpdatesDirectory);
         var finalPath = Path.Combine(UpdatesDirectory, fileName);
         var partPath = finalPath + ".part";
+
+        // 同一个版本上次已经下载并通过钉死证书校验：直接复用，避免每次启动重复下载 ~90MB。
+        try
+        {
+            if (File.Exists(finalPath) &&
+                (release.Size <= 0 || new FileInfo(finalPath).Length == release.Size))
+            {
+                var cached = AuthenticodeTrust.Describe(finalPath, AppSettings.Current.TrustedPublisherThumbprint);
+                if (cached.Signed && cached.Pinned)
+                {
+                    var length = new FileInfo(finalPath).Length;
+                    progress?.Report(new UpdateDownloadProgress(length, length, 100, "已复用已校验的更新包"));
+                    return finalPath;
+                }
+            }
+        }
+        catch
+        {
+            // 缓存损坏则重新下载
+        }
+
         try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
 
         long total = release.Size;
@@ -373,7 +463,7 @@ public static class UpdateService
         var psi = new ProcessStartInfo
         {
             FileName = installerPath,
-            Arguments = $"--silent --dir \"{targetDir}\" --launch",
+            Arguments = $"--silent --install-mode update --dir \"{targetDir}\" --launch",
             WorkingDirectory = Path.GetDirectoryName(installerPath) ?? Path.GetTempPath(),
             UseShellExecute = true,
             Verb = "runas"

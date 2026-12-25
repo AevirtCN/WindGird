@@ -254,12 +254,15 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// OTA 更新检查：启动 6 秒后在后台查询 Gitee / GitHub Release。
-    /// 只提示、不自动下载或安装；用户需要到“设置 → 关于”中确认后才会触发更新。
+    /// OTA 后台更新：启动 6 秒后查询 Gitee / GitHub Release。
+    /// 默认 auto：自动下载 + 校验发布者签名 + 自动静默安装并重启；
+    /// prompt：自动下载 + 校验签名，完成后弹窗提示，用户点击才安装；
+    /// off：不自动检查（设置页仍可手动检查）。
     /// </summary>
     private static void StartBackgroundUpdateCheck()
     {
-        if (!AppSettings.Current.AutoCheckUpdates)
+        var mode = UpdateService.CurrentMode;
+        if (mode == UpdateService.ModeOff)
         {
             return;
         }
@@ -269,27 +272,109 @@ public partial class App : Application
             try
             {
                 await Task.Delay(6000).ConfigureAwait(false);
-                if (!AppSettings.Current.AutoCheckUpdates)
+                if (UpdateService.CurrentMode != mode)
+                {
+                    return; // 用户在启动后改了策略，本次按新策略下次启动生效
+                }
+
+                var result = await UpdateService.CheckAsync().ConfigureAwait(false);
+                if (!result.HasUpdate || result.Release is not { } release)
                 {
                     return;
                 }
 
-                var result = await UpdateService.CheckAsync().ConfigureAwait(false);
-                if (result.HasUpdate && result.Release is { } release)
+                Services.AuditLog.Write("update", "available", true,
+                    $"current={UpdateService.CurrentVersionText} latest={release.VersionText} source={release.Source} mode={mode}");
+
+                if (mode == UpdateService.ModePrompt)
                 {
-                    Services.AuditLog.Write("update", "available", true,
-                        $"current={UpdateService.CurrentVersionText} latest={release.VersionText} source={release.Source}");
+                    if (UpdateService.ShouldThrottleAuto(release.VersionText, "prompt", TimeSpan.FromHours(12)))
+                    {
+                        return;
+                    }
+
                     Services.Wpf.WpfBridge.Toast(
                         "发现 WindGird 新版本",
-                        $"v{release.VersionText} 已发布，可在“设置 → 关于”中查看并安装。",
+                        $"v{release.VersionText} 正在后台下载，完成后会再次提示。",
                         "info");
+
+                    var promptPath = await UpdateService.DownloadAsync(release).ConfigureAwait(false);
+                    UpdateService.MarkAutoAction(release.VersionText, "prompt");
+
+                    Services.Wpf.WpfBridge.Toast(
+                        "更新已下载并通过签名校验",
+                        $"v{release.VersionText} 已准备就绪。点击“立即安装”，程序会退出并在安装完成后自动重启。",
+                        "info",
+                        "立即安装",
+                        () => InstallDownloadedUpdate(promptPath, release, fromAutoPrompt: true));
+                    return;
                 }
+
+                // mode == auto
+                if (UpdateService.ShouldThrottleAuto(release.VersionText, "auto", TimeSpan.FromHours(6)))
+                {
+                    return;
+                }
+
+                Services.Wpf.WpfBridge.Toast(
+                    "正在自动更新 WindGird",
+                    $"发现新版本 v{release.VersionText}，正在后台下载并校验签名。",
+                    "info");
+
+                var installerPath = await UpdateService.DownloadAsync(release).ConfigureAwait(false);
+                UpdateService.MarkAutoAction(release.VersionText, "auto");
+                Services.AuditLog.Write("update", "auto-install-start", true, $"version={release.VersionText}");
+
+                Services.Wpf.WpfBridge.Toast(
+                    "正在安装更新",
+                    $"v{release.VersionText} 已通过签名校验。WindGird 将退出并自动完成安装；如出现 UAC 提示请选择“是”。",
+                    "info");
+
+                InstallDownloadedUpdate(installerPath, release, fromAutoPrompt: false);
             }
             catch (Exception ex)
             {
-                Services.AuditLog.Write("update", "background-check-failed", false, ex.Message);
+                Services.AuditLog.Write("update", "background-update-failed", false, ex.Message);
             }
         });
+    }
+
+    /// <summary>启动已校验的更新包；UAC 取消或失败时给出提示并保留当前实例继续运行。</summary>
+    private static void InstallDownloadedUpdate(string installerPath, UpdateRelease release, bool fromAutoPrompt)
+    {
+        try
+        {
+            UpdateService.ApplyUpdate(installerPath);
+            // 给安装引导器留出启动时间，然后正常退出当前实例，由静默安装覆盖文件并重新拉起。
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(1200).ConfigureAwait(false);
+                try
+                {
+                    MainWindow?.DispatcherQueue.TryEnqueue(ExitForUpdate);
+                }
+                catch
+                {
+                    ExitForUpdate();
+                }
+            });
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            Services.AuditLog.Write("update", "uac-cancelled", true, release.VersionText);
+            Services.Wpf.WpfBridge.Toast(
+                "更新已取消",
+                $"未获得管理员授权，v{release.VersionText} 未安装。下次启动或到“设置 → 关于”中可再次更新。",
+                "warning");
+        }
+        catch (Exception ex)
+        {
+            Services.AuditLog.Write("update", "auto-install-failed", false, ex.Message);
+            Services.Wpf.WpfBridge.Toast(
+                "自动更新失败",
+                ex.Message + "\n可在“设置 → 关于”中手动检查并安装。",
+                "danger");
+        }
     }
 
     /// <summary>OTA 更新启动后正常退出当前实例：停掉实时防护与托盘，交给静默安装覆盖并重启。</summary>

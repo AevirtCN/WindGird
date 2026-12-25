@@ -5,8 +5,9 @@ namespace WindGird.Setup.Services;
 /// <summary>
 /// 命令行模式：给脚本化部署和无人值守验证用。
 ///   WindGirdSetup.exe --verify                 检查载荷能否解开（不写系统、不需要管理员）
-///   WindGirdSetup.exe --silent [--dir 路径] [--no-cert] [--no-desk] [--no-menu] [--launch]
+///   WindGirdSetup.exe --silent [--dir 路径] [--install-mode update|fresh] [--backup-dir 目录] ...
 ///   WindGirdSetup.exe --uninstall [--dir 路径]
+///   WindGirdSetup.exe --restore-config 备份.bin
 ///   For Development 版静默安装必须额外加 --accept-dev-risk（BitLocker 开启时还要加 --accept-bitlocker-risk），
 ///   否则直接拒绝安装 —— 无人值守场景也不能在没有明示确认的情况下打开 testsigning。
 /// 所有输出同时写到 %TEMP%\WindGirdSetup-cli.log，方便拿日志排查。
@@ -15,7 +16,6 @@ internal static class Cli
 {
     public static int Run(string[] args)
     {
-        var mode = args[0].ToLowerInvariant();
         var log = new StringBuilder();
         var logPath = Path.Combine(Path.GetTempPath(), "WindGirdSetup-cli.log");
 
@@ -27,12 +27,15 @@ internal static class Cli
 
         try
         {
-            if (mode is "--help" or "-h")
+            if (args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
+                              a.Equals("-h", StringComparison.OrdinalIgnoreCase)))
             {
                 Say("WindGird Plus 安装程序");
                 Say("  --verify                         只验证内嵌载荷能否完整解开");
-                Say("  --silent [--dir 路径] [--no-cert] [--no-desk] [--no-menu] [--launch]");
+                Say("  --silent [--dir 路径] [--install-mode update|fresh] [--backup-dir 目录]");
+                Say("           [--no-cert] [--no-desk] [--no-menu] [--launch]");
                 Say("  --uninstall [--dir 路径]");
+                Say("  --restore-config 备份.bin        从 .bin 配置备份恢复用户配置");
                 Say("  For Development 版额外参数：");
                 Say("    --accept-dev-risk          确认已知晓测试签名模式会导致部分游戏/反作弊无法运行");
                 Say("    --accept-bitlocker-risk    BitLocker 开启时确认已备份恢复密钥（否则拒绝安装）");
@@ -41,9 +44,10 @@ internal static class Cli
             }
 
             var options = new InstallOptions();
-            var verifyOnly = mode == "--verify";
-            var uninstall = mode == "--uninstall";
+            var uninstall = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
+            var verifyOnly = args.Any(a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase));
             var dryRun = args.Any(a => a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase));
+            string? restorePath = null;
 
             for (var i = 1; i < args.Length; i++)
             {
@@ -51,6 +55,15 @@ internal static class Cli
                 {
                     case "--dir" when i + 1 < args.Length:
                         options.TargetDir = args[++i];
+                        break;
+                    case "--install-mode" when i + 1 < args.Length:
+                        options.InstallMode = args[++i].Trim().ToLowerInvariant() == "fresh" ? "fresh" : "update";
+                        break;
+                    case "--backup-dir" when i + 1 < args.Length:
+                        options.BackupDir = args[++i];
+                        break;
+                    case "--restore-config" when i + 1 < args.Length:
+                        restorePath = args[++i];
                         break;
                     case "--no-cert":
                         options.InstallCertificate = false;
@@ -81,6 +94,13 @@ internal static class Cli
                     Say($"[{DateTime.Now:HH:mm:ss}] {(r.Fraction is { } f ? $"{f * 100,5:0.0}% " : string.Empty)}{r.Message}");
                 }
             });
+
+            if (restorePath is not null)
+            {
+                var result = UserDataBackup.Restore(restorePath, Say);
+                Say($"配置恢复成功：{result.FileCount} 个文件，{result.Bytes / 1024.0 / 1024.0:0.0} MB（备份版本 {result.AppVersion}，创建于 {result.CreatedUtc}）。");
+                return 0;
+            }
 
             if (uninstall)
             {
@@ -207,7 +227,7 @@ internal static class Cli
                 return 3;
             }
 
-            Say($"开始静默安装 → {options.TargetDir}");
+            Say($"开始静默安装（模式：{(options.IsFreshInstall ? "全新安装 fresh" : "更新安装 update")}）→ {options.TargetDir}");
             var result = SetupEngine.RunAsync(options, progress, CancellationToken.None).GetAwaiter().GetResult();
             Say(result.Success ? $"安装成功：{result.ExecutablePath}" : $"安装失败：{result.Message}");
 

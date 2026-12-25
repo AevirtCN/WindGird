@@ -38,13 +38,15 @@ public static class Program
 
             SetupLog.Info($"外部安装文件可用: {Payload.HasExternalStage}");
 
-            if (args.Length > 0)
+            // 注意：Boot 传进来的参数顺序是 --payload-dir ... [--silent]，不能只看 args[0]。
+            var cliMode = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase))
+                          || args.Any(a => a.Equals("--verify", StringComparison.OrdinalIgnoreCase))
+                          || args.Any(a => a.Equals("--restore-config", StringComparison.OrdinalIgnoreCase))
+                          || args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreCase))
+                          || args.Any(a => a.Equals("-h", StringComparison.OrdinalIgnoreCase));
+            if (cliMode)
             {
-                var mode = args[0].ToLowerInvariant();
-                if (mode is "--silent" or "--verify" or "--help" or "-h")
-                {
-                    return Cli.Run(args);
-                }
+                return Cli.Run(args);
             }
 
             WinRT.ComWrappersSupport.InitializeComWrappers();

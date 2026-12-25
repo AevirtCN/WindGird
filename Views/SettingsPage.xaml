@@ -482,7 +482,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.2.3 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.2.4 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -544,9 +544,21 @@
                                 </StackPanel>
                             </StackPanel>
 
-                            <ToggleSwitch Header="启动时自动检查更新（仅提示，不会自动下载或安装）"
-                                          IsOn="{x:Bind ViewModel.AutoCheckUpdates, Mode=TwoWay}" />
-                            <TextBlock Text="更新包只接受由 WindGird 发布证书签发的标准版安装包；下载后会先校验体积与 Authenticode 签名，再请求管理员权限静默覆盖安装。不会自动下载或安装。"
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="自动更新策略" FontSize="12" FontWeight="SemiBold" />
+                                <ComboBox x:Name="UpdateModeBox"
+                                          HorizontalAlignment="Stretch"
+                                          SelectedIndex="{x:Bind ViewModel.UpdateModeIndex, Mode=TwoWay}">
+                                    <ComboBoxItem Content="自动下载并更新（默认）" />
+                                    <ComboBoxItem Content="自动下载，但提示更新" />
+                                    <ComboBoxItem Content="不配置自动更新（关闭）" />
+                                </ComboBox>
+                                <TextBlock Text="{x:Bind ViewModel.UpdateModeDescription, Mode=OneWay}"
+                                           FontSize="10.5"
+                                           TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <TextBlock Text="更新包只接受由 WindGird 发布证书签发的标准版安装包；下载后会先校验体积与 Authenticode 签名，再请求管理员权限静默覆盖安装。修改策略后点击“保存设置”，下次启动生效。"
                                        FontSize="10.5"
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using Microsoft.Win32;
 
@@ -20,6 +21,16 @@ internal sealed class InstallOptions
 
     /// <summary>开发版：BitLocker 开启时用户已确认已备份恢复密钥（或命令行传入 --accept-bitlocker-risk）。</summary>
     public bool BitLockerRiskAccepted { get; set; }
+
+    /// <summary>
+    /// 安装方式：update（默认，仅替换有变化的文件，保留配置）/ fresh（全新安装，彻底删除旧程序与用户配置）。
+    /// </summary>
+    public string InstallMode { get; set; } = "update";
+
+    /// <summary>全新安装时可选：先把旧用户配置备份为 .bin 存到这个目录，再删除。</summary>
+    public string? BackupDir { get; set; }
+
+    public bool IsFreshInstall => string.Equals(InstallMode, "fresh", StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record ProgressReport(string Message, double? Fraction = null, bool IsError = false);
@@ -119,6 +130,51 @@ internal static class SetupEngine
                     "开发版必须安装测试签名证书链，不能取消“安装根证书”。", string.Empty, false, true);
             }
 
+            // ---- 全新安装：先备份（可选）再彻底删除旧程序与用户配置 ----
+            if (options.IsFreshInstall)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                StopRunningInstances();
+
+                if (!string.IsNullOrWhiteSpace(options.BackupDir))
+                {
+                    Report("全新安装：先把原用户配置压缩备份为 .bin …", 0.51);
+                    var backup = UserDataBackup.Backup(options.BackupDir!, m => Report(m));
+                    Report($"原配置已备份：{backup.FilePath}（{backup.FileCount} 个文件，{backup.Bytes / 1024.0 / 1024.0:0.0} MB）", 0.52);
+                }
+
+                Report("正在全新安装：彻底移除旧程序与全部用户配置…", 0.53);
+                var existing = UserDataBackup.Detect(options.TargetDir);
+                var cleanDir = existing.Installed && !string.IsNullOrWhiteSpace(existing.TargetDir)
+                    ? existing.TargetDir
+                    : options.TargetDir;
+
+                var uninstallProgress = new DelegateProgress<ProgressReport>(r =>
+                {
+                    if (!string.IsNullOrEmpty(r.Message))
+                    {
+                        Report(r.Message);
+                    }
+                });
+                Uninstall(cleanDir, uninstallProgress);
+                if (!string.Equals(cleanDir, options.TargetDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { if (Directory.Exists(options.TargetDir)) Directory.Delete(options.TargetDir, true); } catch { }
+                }
+
+                try
+                {
+                    UserDataBackup.DeleteAllUserData(m => Report(m));
+                }
+                catch (Exception ex)
+                {
+                    throw new IOException("无法彻底清理旧用户配置：" + ex.Message + "。请关闭占用文件的程序后重试。", ex);
+                }
+
+                Report("旧程序与原用户配置已彻底删除。", 0.545);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             // ---- 根证书 ----
             if (options.InstallCertificate)
             {
@@ -150,9 +206,16 @@ internal static class SetupEngine
             }
 
             // ---- 铺文件 ----
-            Report($"安装到 {options.TargetDir} …", 0.68);
-            var copied = await Task.Run(() => CopyTree(Path.Combine(stage, "app"), options.TargetDir, cancellationToken), cancellationToken);
-            Report($"已写入 {copied} 个文件。", 0.86);
+            var incremental = !options.IsFreshInstall;
+            Report(incremental
+                ? $"更新安装到 {options.TargetDir}（仅替换有变化的文件，保留配置）…"
+                : $"安装到 {options.TargetDir} …", 0.68);
+            var copy = await Task.Run(
+                () => CopyTree(Path.Combine(stage, "app"), options.TargetDir, incremental, cancellationToken),
+                cancellationToken);
+            Report(incremental
+                ? $"文件检查完成：更新 {copy.Copied} 个，跳过未变化的 {copy.Skipped} 个。"
+                : $"已写入 {copy.Copied} 个文件。", 0.86);
 
             // ---- 快捷方式 ----
             var installedExe = Path.Combine(options.TargetDir, "WindGird.exe");
@@ -355,10 +418,22 @@ internal static class SetupEngine
         return killed;
     }
 
-    private static int CopyTree(string source, string target, CancellationToken cancellationToken)
+    private sealed record CopyStats(int Copied, int Skipped);
+
+    private sealed class DelegateProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
+    }
+
+    /// <summary>
+    /// 更新安装（incremental=true）：先比文件长度，长度相同再比 SHA256，只覆盖真正有变化的文件；
+    /// 全新安装（incremental=false）：目标目录已清空，直接写入全部文件。
+    /// </summary>
+    private static CopyStats CopyTree(string source, string target, bool incremental, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(target);
-        var count = 0;
+        var copied = 0;
+        var skipped = 0;
 
         foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
         {
@@ -371,11 +446,46 @@ internal static class SetupEngine
             cancellationToken.ThrowIfCancellationRequested();
             var destination = file.Replace(source, target);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+
+            if (incremental && File.Exists(destination) && SameFileContent(file, destination))
+            {
+                skipped++;
+                continue;
+            }
+
             File.Copy(file, destination, true);
-            count++;
+            copied++;
         }
 
-        return count;
+        return new CopyStats(copied, skipped);
+    }
+
+    private static bool SameFileContent(string a, string b)
+    {
+        try
+        {
+            var fa = new FileInfo(a);
+            var fb = new FileInfo(b);
+            if (!fa.Exists || !fb.Exists || fa.Length != fb.Length)
+            {
+                return false;
+            }
+
+            if (fa.Length == 0)
+            {
+                return true;
+            }
+
+            using var sa = File.Open(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var sb = File.Open(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var ha = SHA256.HashData(sa);
+            var hb = SHA256.HashData(sb);
+            return ha.AsSpan().SequenceEqual(hb);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private const string PinnedThumbprint = "61BFEB13461B071E12096B904DD917B050747945";
@@ -510,16 +620,19 @@ internal static class SetupEngine
             progress.Report(new ProgressReport("移除系统卸载项…", 0.3));
             foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
             {
-                try
+                foreach (var keyName in new[] { UninstallKeyName, "WindGirdForDevelopment" })
                 {
-                    using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
-                    baseKey.DeleteSubKeyTree(
-                        @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallKeyName,
-                        throwOnMissingSubKey: false);
-                }
-                catch (Exception ex)
-                {
-                    Warn("清理系统卸载项失败", ex);
+                    try
+                    {
+                        using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+                        baseKey.DeleteSubKeyTree(
+                            @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + keyName,
+                            throwOnMissingSubKey: false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Warn("清理系统卸载项失败", ex);
+                    }
                 }
             }
 

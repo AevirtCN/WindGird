@@ -78,7 +78,15 @@ public sealed class AppSettingsData
     /// <summary>V1.1.5：开机自动启动 WindGird（当前用户 Run 项，无需管理员）。</summary>
     public bool StartWithWindows { get; set; } = true;
 
-    /// <summary>V1.2.1：启动后自动检查 Release 是否有新版本（只检查并提示，不会自动下载或安装）。</summary>
+    /// <summary>
+    /// V1.2.4：OTA 热更新策略。
+    /// auto   = 自动检查、自动下载并在校验签名后自动安装（默认）；
+    /// prompt = 自动检查并在后台下载，下载完成后提示用户点击安装；
+    /// off    = 不自动检查/下载/安装（仍可在设置页手动检查）。
+    /// </summary>
+    public string UpdateMode { get; set; } = "auto";
+
+    /// <summary>旧版（V1.2.1~V1.2.3）的自动检查开关，仅用于升级时迁移到 UpdateMode。</summary>
     public bool AutoCheckUpdates { get; set; } = true;
 
     // ================= 首次启动引导（OOBE）与样本共享 =================
@@ -143,6 +151,22 @@ public static class AppSettings
             {
                 var json = File.ReadAllText(FilePath);
                 Current = JsonSerializer.Deserialize<AppSettingsData>(json, JsonOptions) ?? new AppSettingsData();
+
+                // V1.2.3 → V1.2.4：旧配置只有 AutoCheckUpdates(bool)。
+                // 没有 UpdateMode 字段时，按旧开关迁移：开 → 默认自动下载并更新，关 → 不自动更新。
+                try
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        !doc.RootElement.TryGetProperty("UpdateMode", out _))
+                    {
+                        Current.UpdateMode = Current.AutoCheckUpdates ? "auto" : "off";
+                    }
+                }
+                catch
+                {
+                    // 配置不是合法 JSON 时走默认值
+                }
             }
         }
         catch
@@ -242,6 +266,13 @@ public static class AppSettings
 
         c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);
         c.SandboxTimeoutSeconds = WgCompat.Clamp(c.SandboxTimeoutSeconds, 2, 20);
+
+        if (c.UpdateMode is not ("auto" or "prompt" or "off"))
+        {
+            c.UpdateMode = "auto";
+        }
+
+        c.AutoCheckUpdates = !string.Equals(c.UpdateMode, "off", StringComparison.OrdinalIgnoreCase);
 
         if (c.PreferredUploadProvider is not ("github" or "gitee"))
         {
