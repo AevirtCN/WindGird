@@ -33,7 +33,7 @@ internal sealed class InstallOptions
     public bool IsFreshInstall => string.Equals(InstallMode, "fresh", StringComparison.OrdinalIgnoreCase);
 }
 
-internal sealed record ProgressReport(string Message, double? Fraction = null, bool IsError = false);
+internal sealed record ProgressReport(string Message, double? Fraction = null, bool IsError = false, bool Log = true);
 
 internal sealed record InstallResult(
     bool Success,
@@ -67,8 +67,8 @@ internal static class SetupEngine
         string? tempRoot = null;
         var certInstalled = false;
 
-        void Report(string message, double? fraction = null) =>
-            progress.Report(new ProgressReport(message, fraction));
+        void Report(string message, double? fraction = null, bool log = true) =>
+            progress.Report(new ProgressReport(message, fraction, false, log));
 
         try
         {
@@ -76,8 +76,8 @@ internal static class SetupEngine
 
             if (Payload.HasExternalStage)
             {
-                // 单文件安装包已经把 app/ cert/ 解在本地了，这里再用一份就白解一次 180MB
-                Report("安装文件已在本地，跳过二次解压。", 0.30);
+                // 单文件安装包已经在引导阶段把 app/ cert/ 解到本地了，这里不再重复解压 220MB
+                Report("解压阶段已在引导程序中完成，继续安装。", 0.48);
                 stage = Payload.ExternalStage!;
             }
             else
@@ -90,15 +90,19 @@ internal static class SetupEngine
                 Directory.CreateDirectory(tempRoot);
 
                 var archive = Payload.SpillArchive(info, tempRoot, new Progress<double>(p =>
-                    Report($"释放压缩载荷 {p * 100:0}%", 0.05 + (p * 0.20))));
-                Report("压缩载荷已就位。", 0.26);
+                    Report($"释放压缩载荷 {p * 100:0}%", 0.05 + (p * 0.05), log: false)));
+                Report("压缩载荷已就位。", 0.10);
 
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var sevenZip = Payload.ExtractSevenZip(tempRoot);
                 stage = Path.Combine(tempRoot, "stage");
-                Report("调 7-Zip 解压安装文件（极限压缩包，这一步最慢）…", 0.30);
-                await Task.Run(() => Payload.Decompress(sevenZip, archive, stage, m => Report(m, 0.34)), cancellationToken);
+                Report("正在解压安装文件（极限压缩包，这一步最慢）…", 0.11);
+                await Task.Run(() => Payload.Decompress(sevenZip, archive, stage, (p, done, total) =>
+                {
+                    var mb = total > 0 ? $"{done / 1024d / 1024d:0.0} / {total / 1024d / 1024d:0.0} MB" : $"{p * 100:0}%";
+                    Report($"正在解压安装文件 {mb}", 0.11 + p * 0.35, log: false);
+                }, m => Report(m, 0.46)), cancellationToken);
             }
 
             if (!Directory.Exists(Path.Combine(stage, "app")))
@@ -112,7 +116,11 @@ internal static class SetupEngine
                 throw new InvalidOperationException("压缩包里找不到 WindGird.exe，安装包内容损坏。");
             }
 
-            Report("文件解压完成。", 0.50);
+            if (!Payload.HasExternalStage)
+            {
+                Report("文件解压完成。", 0.48);
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
 
             // ---- 是否开发版（内核驱动 + 测试签名）----
@@ -138,12 +146,12 @@ internal static class SetupEngine
 
                 if (!string.IsNullOrWhiteSpace(options.BackupDir))
                 {
-                    Report("全新安装：先把原用户配置压缩备份为 .bin …", 0.51);
-                    var backup = UserDataBackup.Backup(options.BackupDir!, m => Report(m));
-                    Report($"原配置已备份：{backup.FilePath}（{backup.FileCount} 个文件，{backup.Bytes / 1024.0 / 1024.0:0.0} MB）", 0.52);
+                    Report("全新安装：先把原用户配置压缩备份为 .bin …", 0.49);
+                    var backup = UserDataBackup.Backup(options.BackupDir!, m => Report(m, 0.49, log: false));
+                    Report($"原配置已备份：{backup.FilePath}（{backup.FileCount} 个文件，{backup.Bytes / 1024.0 / 1024.0:0.0} MB）", 0.50);
                 }
 
-                Report("正在全新安装：彻底移除旧程序与全部用户配置…", 0.53);
+                Report("正在全新安装：彻底移除旧程序与全部用户配置…", 0.505);
                 var existing = UserDataBackup.Detect(options.TargetDir);
                 var cleanDir = existing.Installed && !string.IsNullOrWhiteSpace(existing.TargetDir)
                     ? existing.TargetDir
@@ -153,7 +161,7 @@ internal static class SetupEngine
                 {
                     if (!string.IsNullOrEmpty(r.Message))
                     {
-                        Report(r.Message);
+                        Report(r.Message, r.Fraction is { } f ? 0.505 + f * 0.035 : null, log: false);
                     }
                 });
                 Uninstall(cleanDir, uninstallProgress);
@@ -164,14 +172,14 @@ internal static class SetupEngine
 
                 try
                 {
-                    UserDataBackup.DeleteAllUserData(m => Report(m));
+                    UserDataBackup.DeleteAllUserData(m => Report(m, 0.54, log: false));
                 }
                 catch (Exception ex)
                 {
                     throw new IOException("无法彻底清理旧用户配置：" + ex.Message + "。请关闭占用文件的程序后重试。", ex);
                 }
 
-                Report("旧程序与原用户配置已彻底删除。", 0.545);
+                Report("旧程序与原用户配置已彻底删除。", 0.54);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
@@ -179,7 +187,7 @@ internal static class SetupEngine
             if (options.InstallCertificate)
             {
                 var cerPath = Path.Combine(stage, "cert", "WindGird.cer");
-                Report("正在把根证书装进“受信任的根证书颁发机构”…", 0.55);
+                Report("正在把根证书装进“受信任的根证书颁发机构”…", 0.52);
 
                 if (!IsElevated)
                 {
@@ -187,13 +195,13 @@ internal static class SetupEngine
                 }
 
                 using var cert = CertTools.Load(cerPath);
-                Report("证书：" + CertTools.Describe(cert), 0.58);
+                Report("证书：" + CertTools.Describe(cert), 0.54);
                 certInstalled = CertTools.InstallMachineRoot(cert);
-                Report(certInstalled ? "根证书已安装到本地计算机。" : "根证书已存在，跳过。", 0.62);
+                Report(certInstalled ? "根证书已安装到本地计算机。" : "根证书已存在，跳过。", 0.58);
             }
             else
             {
-                Report("已跳过根证书安装（会影响签名信任与“未知发布者”提示）。", 0.62);
+                Report("已跳过根证书安装（会影响签名信任与“未知发布者”提示）。", 0.58);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -202,16 +210,33 @@ internal static class SetupEngine
             var killed = StopRunningInstances();
             if (killed > 0)
             {
-                Report($"已结束 {killed} 个正在运行的 WindGird 进程（否则文件被占用）。", 0.64);
+                Report($"已结束 {killed} 个正在运行的 WindGird 进程（否则文件被占用）。", 0.59);
             }
 
             // ---- 铺文件 ----
             var incremental = !options.IsFreshInstall;
             Report(incremental
                 ? $"更新安装到 {options.TargetDir}（仅替换有变化的文件，保留配置）…"
-                : $"安装到 {options.TargetDir} …", 0.68);
+                : $"安装到 {options.TargetDir} …", 0.60);
+            var copyClock = Stopwatch.StartNew();
+            long lastCopyReport = -1000;
             var copy = await Task.Run(
-                () => CopyTree(Path.Combine(stage, "app"), options.TargetDir, incremental, cancellationToken),
+                () => CopyTree(Path.Combine(stage, "app"), options.TargetDir, incremental, (done, total, filesDone, filesTotal) =>
+                {
+                    var tick = copyClock.ElapsedMilliseconds;
+                    var frac = total > 0 ? done / (double)total : 0;
+                    if (tick - lastCopyReport < 90 && frac < 1)
+                    {
+                        return;
+                    }
+
+                    lastCopyReport = tick;
+                    var mb = total > 0 ? $"{done / 1024d / 1024d:0.0} / {total / 1024d / 1024d:0.0} MB" : "";
+                    Report(incremental
+                        ? $"检查并写入文件 {filesDone}/{filesTotal} · {mb}"
+                        : $"写入程序文件 {filesDone}/{filesTotal} · {mb}",
+                        0.60 + frac * 0.25, log: false);
+                }, cancellationToken),
                 cancellationToken);
             Report(incremental
                 ? $"文件检查完成：更新 {copy.Copied} 个，跳过未变化的 {copy.Skipped} 个。"
@@ -281,11 +306,11 @@ internal static class SetupEngine
                 var lnk = Path.Combine(Shortcuts.DesktopPath, isDev ? "WindGird For Development.lnk" : "WindGird Plus.lnk");
                 if (Shortcuts.TryCreate(lnk, installedExe, null, options.TargetDir, File.Exists(icon) ? icon : null, out var err))
                 {
-                    Report("已创建桌面快捷方式。", 0.89);
+                    Report("已创建桌面快捷方式。", 0.94);
                 }
                 else
                 {
-                    Report("桌面快捷方式创建失败：" + err, 0.89);
+                    Report("桌面快捷方式创建失败：" + err, 0.94);
                 }
             }
 
@@ -296,11 +321,11 @@ internal static class SetupEngine
                 var lnk = Path.Combine(dir, isDev ? "WindGird For Development.lnk" : "WindGird Plus.lnk");
                 if (Shortcuts.TryCreate(lnk, installedExe, null, options.TargetDir, File.Exists(icon) ? icon : null, out var err))
                 {
-                    Report("已创建开始菜单项。", 0.91);
+                    Report("已创建开始菜单项。", 0.95);
                 }
                 else
                 {
-                    Report("开始菜单项创建失败：" + err, 0.91);
+                    Report("开始菜单项创建失败：" + err, 0.95);
                 }
 
                 var uninstallLnk = Path.Combine(dir, isDev ? "卸载 WindGird For Development.lnk" : "卸载 WindGird Plus.lnk");
@@ -315,11 +340,11 @@ internal static class SetupEngine
                         File.Exists(icon) ? icon : null,
                         out var uninstallErr))
                 {
-                    Report("已创建开始菜单卸载项。", 0.92);
+                    Report("已创建开始菜单卸载项。", 0.955);
                 }
                 else
                 {
-                    Report("开始菜单卸载项创建失败：" + uninstallErr, 0.92);
+                    Report("开始菜单卸载项创建失败：" + uninstallErr, 0.955);
                 }
             }
 
@@ -330,23 +355,23 @@ internal static class SetupEngine
                 {
                     if (RegisterUninstallEntry(options.TargetDir, uninstallScript, installedExe, icon, isDev))
                     {
-                        Report("已注册系统卸载项（设置 → 应用 → 已安装的应用）。", 0.93);
+                        Report("已注册系统卸载项（设置 → 应用 → 已安装的应用）。", 0.965);
                     }
                     else
                     {
-                        Report("系统卸载项注册失败（仍可通过开始菜单卸载）。", 0.93);
+                        Report("系统卸载项注册失败（仍可通过开始菜单卸载）。", 0.965);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Report("系统卸载项注册失败：" + ex.Message, 0.93);
+                    Report("系统卸载项注册失败：" + ex.Message, 0.965);
                 }
             }
 
             // ---- 右键菜单 ----
             if (options.RegisterShellMenu && File.Exists(installedExe))
             {
-                Report("注册“用 WindGird 扫描”右键菜单…", 0.93);
+                Report("注册“用 WindGird 扫描”右键菜单…", 0.97);
                 try
                 {
                     using var process = Process.Start(new ProcessStartInfo(installedExe, "--shell-register")
@@ -355,11 +380,11 @@ internal static class SetupEngine
                         CreateNoWindow = true
                     });
                     process?.WaitForExit(15_000);
-                    Report("右键菜单已注册（当前用户）。", 0.95);
+                    Report("右键菜单已注册（当前用户）。", 0.99);
                 }
                 catch (Exception ex)
                 {
-                    Report("右键菜单注册失败：" + ex.Message, 0.95);
+                    Report("右键菜单注册失败：" + ex.Message, 0.99);
                 }
             }
 
@@ -429,7 +454,12 @@ internal static class SetupEngine
     /// 更新安装（incremental=true）：先比文件长度，长度相同再比 SHA256，只覆盖真正有变化的文件；
     /// 全新安装（incremental=false）：目标目录已清空，直接写入全部文件。
     /// </summary>
-    private static CopyStats CopyTree(string source, string target, bool incremental, CancellationToken cancellationToken)
+    private static CopyStats CopyTree(
+        string source,
+        string target,
+        bool incremental,
+        Action<long, long, int, int>? onProgress,
+        CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(target);
         var copied = 0;
@@ -438,26 +468,119 @@ internal static class SetupEngine
         foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(dir.Replace(source, target));
+            var rel = Path.GetRelativePath(source, dir);
+            Directory.CreateDirectory(Path.Combine(target, rel));
         }
 
-        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        var files = Directory.GetFiles(source, "*", SearchOption.AllDirectories);
+        long totalBytes = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                totalBytes += new FileInfo(file).Length;
+            }
+            catch
+            {
+                // 忽略无法读取长度的文件，进度最多略少算
+            }
+        }
+
+        long doneBytes = 0;
+        var filesDone = 0;
+        var totalFiles = files.Length;
+        onProgress?.Invoke(0, totalBytes, 0, totalFiles);
+
+        foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var destination = file.Replace(source, target);
+            var rel = Path.GetRelativePath(source, file);
+            var destination = Path.Combine(target, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+
+            var length = 0L;
+            try
+            {
+                length = new FileInfo(file).Length;
+            }
+            catch
+            {
+                // 忽略
+            }
 
             if (incremental && File.Exists(destination) && SameFileContent(file, destination))
             {
                 skipped++;
+                doneBytes += length;
+                filesDone++;
+                onProgress?.Invoke(doneBytes, totalBytes, filesDone, totalFiles);
                 continue;
             }
 
-            File.Copy(file, destination, true);
+            var fileBase = doneBytes;
+            CopyFileStreaming(file, destination, length, (written) =>
+            {
+                onProgress?.Invoke(fileBase + written, totalBytes, filesDone, totalFiles);
+            }, cancellationToken);
+
+            doneBytes = fileBase + length;
             copied++;
+            filesDone++;
+            onProgress?.Invoke(doneBytes, totalBytes, filesDone, totalFiles);
         }
 
         return new CopyStats(copied, skipped);
+    }
+
+    /// <summary>按 1MB 块复制，既能在大文件中途取消，也能把写入字节实时回报给进度条。</summary>
+    private static void CopyFileStreaming(
+        string source,
+        string destination,
+        long knownLength,
+        Action<long> onBytes,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var attrs = File.GetAttributes(destination);
+            if ((attrs & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(destination, attrs & ~FileAttributes.ReadOnly);
+            }
+        }
+        catch
+        {
+            // 目标不存在或无法改属性时直接覆盖
+        }
+
+        long written = 0;
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan))
+        using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+        {
+            var buffer = new byte[1 << 20];
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                output.Write(buffer, 0, read);
+                written += read;
+                onBytes(written);
+            }
+        }
+
+        try
+        {
+            File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
+        }
+        catch
+        {
+            // 时间戳失败不影响安装
+        }
+
+        if (knownLength != written)
+        {
+            onBytes(written);
+        }
     }
 
     private static bool SameFileContent(string a, string b)

@@ -26,6 +26,8 @@ public sealed partial class MainWindow : Window
     private string _installMode = "update";
     private string? _backupDir;
     private bool _modeResolved;
+    private readonly Stopwatch _etaClock = new();
+    private readonly List<(double T, double F)> _etaSamples = new();
 
     private const int Width_ = 940;
     private const int CompactHeight_ = 654;
@@ -808,23 +810,98 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>进度条数值平滑过渡，避免一格一格跳。</summary>
+    /// <summary>
+    /// 进度条跟真实百分比直接同步。之前每次更新都启动 420ms Storyboard，
+    /// 高频刷新时既追赶不上真实进度，也可能在动画未结束时重入造成 WinUI 原生崩溃。
+    /// </summary>
     private void AnimateBar(double percent)
     {
         try
         {
-            var from = Bar.Value;
-            if (Math.Abs(percent - from) < 0.4)
-            {
-                return;
-            }
-
-            Play(Bar, ("Value", Anim(from, percent, 420, new QuadraticEase { EasingMode = EasingMode.EaseOut })));
+            Bar.Value = Math.Clamp(percent, 0, 100);
         }
         catch
         {
-            try { Bar.Value = percent; } catch { }
+            // 数值更新失败不影响安装
         }
+    }
+
+    private void ResetEta()
+    {
+        _etaClock.Restart();
+        _etaSamples.Clear();
+        EtaText.Text = string.Empty;
+    }
+
+    private void UpdateEta(double fraction)
+    {
+        try
+        {
+            if (fraction >= 0.995)
+            {
+                EtaText.Text = string.Empty;
+                return;
+            }
+
+            var t = _etaClock.Elapsed.TotalSeconds;
+            _etaSamples.Add((t, fraction));
+            while (_etaSamples.Count > 2 && t - _etaSamples[0].T > 5.0)
+            {
+                _etaSamples.RemoveAt(0);
+            }
+
+            if (t < 1.2 || fraction <= 0.02)
+            {
+                EtaText.Text = "预计剩余计算中…";
+                return;
+            }
+
+            double rate;
+            var first = _etaSamples[0];
+            var last = _etaSamples[^1];
+            var dt = Math.Max(0.2, last.T - first.T);
+            var df = last.F - first.F;
+            rate = df > 0.004 ? df / dt : fraction / Math.Max(0.5, t);
+            if (rate <= 1e-5 || double.IsNaN(rate) || double.IsInfinity(rate))
+            {
+                EtaText.Text = string.Empty;
+                return;
+            }
+
+            var eta = (1 - fraction) / rate;
+            if (double.IsNaN(eta) || double.IsInfinity(eta) || eta < 0 || eta > 2 * 3600)
+            {
+                EtaText.Text = string.Empty;
+                return;
+            }
+
+            EtaText.Text = $"预计剩余 {FormatEta(eta)}";
+        }
+        catch
+        {
+            EtaText.Text = string.Empty;
+        }
+    }
+
+    private static string FormatEta(double seconds)
+    {
+        if (seconds <= 0.8)
+        {
+            return "不到 1 秒";
+        }
+
+        var total = (int)Math.Round(seconds);
+        if (total < 60)
+        {
+            return $"约 {total} 秒";
+        }
+
+        if (total < 3600)
+        {
+            return $"约 {total / 60} 分 {total % 60:00} 秒";
+        }
+
+        return $"约 {total / 3600} 小时 {(total % 3600) / 60} 分";
     }
 
     /// <summary>阶段胶囊：已完成的转绿、当前的转蓝、未开始的灰；刚完成的弹一下。</summary>
@@ -1158,6 +1235,7 @@ public sealed partial class MainWindow : Window
             SetBusy(true);
             DoneIcon.Visibility = Visibility.Collapsed;
             Bar.Value = 0;
+            ResetEta();
             _step = -1;
             SetSteps(0);
             PercentText.Text = "0%";
@@ -1170,7 +1248,11 @@ public sealed partial class MainWindow : Window
                 {
                     if (!string.IsNullOrEmpty(report.Message))
                     {
-                        AppendLog(report.Message);
+                        if (report.Log)
+                        {
+                            AppendLog(report.Message);
+                        }
+
                         StatusText.Text = report.Message;
                     }
 
@@ -1179,7 +1261,8 @@ public sealed partial class MainWindow : Window
                         var percent = Math.Clamp(fraction * 100, 0, 100);
                         AnimateBar(percent);
                         PercentText.Text = $"{percent:0}%";
-                        SetSteps(fraction < 0.30 ? 0 : fraction < 0.55 ? 1 : fraction < 0.68 ? 2 : fraction < 0.93 ? 3 : 4);
+                        SetSteps(fraction < 0.50 ? 0 : fraction < 0.60 ? 1 : fraction < 0.94 ? 2 : 3);
+                        UpdateEta(fraction);
                     }
                 }
                 catch (Exception ex)
@@ -1198,6 +1281,7 @@ public sealed partial class MainWindow : Window
             {
                 _finished = true;
                 _installedExe = result.ExecutablePath;
+                EtaText.Text = string.Empty;
                 SetSteps(4);
                 AnimateBar(100);
                 PercentText.Text = "100%";
@@ -1232,6 +1316,7 @@ public sealed partial class MainWindow : Window
             {
                 // 失败时把当前阶段标红，别让界面看起来还在“进行中”
                 SetupLog.Info("安装失败: " + result.Message);
+                EtaText.Text = string.Empty;
                 MarkStepFailed();
                 StatusText.Text = "安装未完成：" + result.Message;
                 AppendLog("安装失败：" + result.Message);
@@ -1252,6 +1337,7 @@ public sealed partial class MainWindow : Window
             _installing = false;
             SetBusy(false);
             SetupLog.Error("RunAsync 未处理异常", ex);
+            EtaText.Text = string.Empty;
             try
             {
                 MarkStepFailed();

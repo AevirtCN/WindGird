@@ -62,10 +62,10 @@ internal sealed class BootForm : Form
 
 #if DEV_EDITION
     private const string EditionTitle = "WindGird For Development";
-    private const string EditionSubTitle = "For Development · 1.2.4 · 内核驱动 + 测试签名";
+    private const string EditionSubTitle = "For Development · 1.2.5 · 内核驱动 + 测试签名";
 #else
     private const string EditionTitle = "WindGird Plus";
-    private const string EditionSubTitle = "安装程序 1.2.4 公测版";
+    private const string EditionSubTitle = "安装程序 1.2.5 公测版";
 #endif
 
     private readonly bool _silent;
@@ -319,6 +319,8 @@ internal sealed class BootForm : Form
             {
                 _detail = detail;
             }
+
+            Invalidate();
         });
     }
 
@@ -327,7 +329,7 @@ internal sealed class BootForm : Form
         string? workDir = null;
         try
         {
-            SetStatus("正在解包安装文件…", 0.01);
+            SetStatus("正在释放安装核心…", 0.005, "仅首次运行需要，不会修改系统");
 
             workDir = Path.Combine(Path.GetTempPath(), "WindGirdSetup", "payload");
             if (Directory.Exists(workDir))
@@ -337,16 +339,78 @@ internal sealed class BootForm : Form
 
             Directory.CreateDirectory(workDir);
 
-            var sevenZip = ExtractSevenZip(Path.GetDirectoryName(workDir)!);
-            var archive = ExtractPayload(Path.GetDirectoryName(workDir)!);
+            var rootDir = Path.GetDirectoryName(workDir)!;
+            var sevenZip = ExtractSevenZip(rootDir);
 
-            SetStatus("正在解包安装文件…", 0.03, "7-Zip 正在展开安装向导");
+            var uiClock = Stopwatch.StartNew();
+            long lastCopyTick = -1000;
+            var archive = ExtractPayload(rootDir, copied =>
+            {
+                var tick = uiClock.ElapsedMilliseconds;
+                if (tick - lastCopyTick < 70 && copied < 1)
+                {
+                    return;
+                }
 
-            var ok = await Task.Run(() => Decompress(sevenZip, archive, workDir));
+                lastCopyTick = tick;
+                SetStatus("正在释放安装核心…", 0.005 + copied * 0.035,
+                    $"已写入 {copied * 100:0}% · 正在准备解压");
+            });
+
+            SetStatus("正在解包安装文件…", 0.045, "正在读取压缩包目录…");
+
+            var clock = Stopwatch.StartNew();
+            var samples = new List<(double T, double F)>();
+            long lastUiTick = -1000;
+            var lastPct = 0d;
+
+            var ok = await Task.Run(() => Decompress(sevenZip, archive, workDir, (fraction, doneBytes, totalBytes) =>
+            {
+                fraction = Clamp(fraction, 0, 1);
+                var t = clock.Elapsed.TotalSeconds;
+                samples.Add((t, fraction));
+                if (samples.Count > 2)
+                {
+                    var cutoff = t - 4.5;
+                    while (samples.Count > 2 && samples[0].T < cutoff)
+                    {
+                        samples.RemoveAt(0);
+                    }
+                }
+
+                var tick = uiClock.ElapsedMilliseconds;
+                if (tick - lastUiTick < 85 && fraction < 1 && fraction - lastPct < 0.004)
+                {
+                    return;
+                }
+
+                lastUiTick = tick;
+                lastPct = fraction;
+
+                var eta = EstimateEta(samples, fraction, t);
+                string detail;
+                if (fraction >= 0.999)
+                {
+                    detail = "解压完成";
+                }
+                else if (totalBytes > 0)
+                {
+                    detail = $"已解压 {doneBytes / 1024d / 1024d:0.0} / {totalBytes / 1024d / 1024d:0.0} MB · {FormatEta(eta)}";
+                }
+                else
+                {
+                    detail = FormatEta(eta);
+                }
+
+                SetStatus("正在解包安装文件…", 0.045 + fraction * 0.93, detail);
+            }));
+
             if (!ok)
             {
                 throw new InvalidOperationException("解包失败，安装包可能已损坏。");
             }
+
+            SetStatus("正在启动安装向导…", 0.99, "马上就好");
 
             // 可选：主程序载荷的再解包交给安装向导自己做
 
@@ -358,7 +422,7 @@ internal sealed class BootForm : Form
                 throw new InvalidOperationException("安装包不完整：找不到 installer\\WindGirdSetup.exe 或 WindGirdSetup.dll。");
             }
 
-            SetStatus("正在启动安装向导…", 1.0);
+            SetStatus("正在启动安装向导…", 1.0, "安装文件已就绪");
 
             var args = $"--payload-dir \"{workDir}\"";
             if (_silent)
@@ -453,24 +517,44 @@ internal sealed class BootForm : Form
         return Path.Combine(dir, "7z.exe");
     }
 
-    private static string ExtractPayload(string dir)
+    private static string ExtractPayload(string dir, Action<double>? progress = null)
     {
         var path = Path.Combine(dir, "setup.7z");
-        WriteResource(PayloadName, path);
+        WriteResource(PayloadName, path, progress);
         return path;
     }
 
-    private static void WriteResource(string name, string path)
+    private static void WriteResource(string name, string path, Action<double>? progress = null)
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
             ?? throw new InvalidOperationException("安装程序缺少内嵌资源：" + name);
         using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
-        stream.CopyTo(file);
+        if (progress is null)
+        {
+            stream.CopyTo(file);
+            return;
+        }
+
+        var buffer = new byte[1 << 20];
+        var total = stream.Length;
+        long done = 0;
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            file.Write(buffer, 0, read);
+            done += read;
+            progress(total > 0 ? done / (double)total : 0);
+        }
     }
 
-    private static bool Decompress(string sevenZip, string archive, string dest)
+    /// <summary>
+    /// 解包并汇报真实进度：以“目标目录已写入字节 / 压缩包解压后总字节”为准，每 150ms 采样一次。
+    /// 7-Zip 自带的百分比在固实压缩包上跨度很大（可能只有 0% → 60% → 100%），不能直接拿来当进度条。
+    /// </summary>
+    private static bool Decompress(string sevenZip, string archive, string dest, Action<double, long, long>? progress = null)
     {
-        var psi = new ProcessStartInfo(sevenZip, $"x \"{archive}\" -o\"{dest}\" -y -bso1 -bsp1 -bse1")
+        var totalBytes = GetUncompressedSize(sevenZip, archive);
+        var psi = new ProcessStartInfo(sevenZip, $"x \"{archive}\" -o\"{dest}\" -y -bso1 -bsp1 -bse1 -mmt=on")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -484,19 +568,184 @@ internal sealed class BootForm : Form
             return false;
         }
 
-        var last = 0.0;
-        string? line;
-        while ((line = process.StandardOutput.ReadLine()) is not null)
+        var lastPct = 0d;
+        process.OutputDataReceived += (_, e) =>
         {
-            var m = Regex.Match(line, @"(\d{1,3})%");
+            if (e.Data is null)
+            {
+                return;
+            }
+
+            var m = Regex.Match(e.Data, @"(\d{1,3})%");
             if (m.Success && int.TryParse(m.Groups[1].Value, out var pct))
             {
-                last = pct / 100d;
+                lastPct = Math.Max(lastPct, pct / 100d);
             }
+        };
+        process.BeginOutputReadLine();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+
+        progress?.Invoke(0, 0, totalBytes);
+        while (!process.WaitForExit(150))
+        {
+            var done = totalBytes > 0 ? MeasureDirectoryBytes(dest) : 0;
+            var fraction = totalBytes > 0 ? Math.Min(0.999, done / (double)totalBytes) : lastPct;
+            progress?.Invoke(fraction, done, totalBytes);
         }
 
         process.WaitForExit();
-        return process.ExitCode == 0;
+        var stderr = stderrTask.GetAwaiter().GetResult();
+        if (process.ExitCode == 0)
+        {
+            progress?.Invoke(1, totalBytes, totalBytes);
+            return true;
+        }
+
+        throw new InvalidOperationException(
+            $"7-Zip 解压失败（退出码 {process.ExitCode}）：{stderr.Trim()}");
+    }
+
+    /// <summary>从 7-Zip 的详细列表里把所有文件的原始大小加起来，得到解压后的总字节数。</summary>
+    private static long GetUncompressedSize(string sevenZip, string archive)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(sevenZip, $"l -slt -ba \"{archive}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var process = Process.Start(psi);
+            if (process is null)
+            {
+                return 0;
+            }
+
+            var text = process.StandardOutput.ReadToEnd();
+            _ = process.StandardError.ReadToEnd();
+            if (!process.WaitForExit(10_000) || process.ExitCode != 0)
+            {
+                return 0;
+            }
+
+            long total = 0;
+            using var reader = new StringReader(text);
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (line.StartsWith("Size = ", StringComparison.OrdinalIgnoreCase)
+                    && long.TryParse(line.Substring(7).Trim(), out var size)
+                    && size > 0)
+                {
+                    total += size;
+                }
+            }
+
+            return total;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static long MeasureDirectoryBytes(string dir)
+    {
+        long total = 0;
+        try
+        {
+            if (!Directory.Exists(dir))
+            {
+                return 0;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    total += new FileInfo(file).Length;
+                }
+                catch
+                {
+                    // 正在创建/删除的文件跳过
+                }
+            }
+        }
+        catch
+        {
+            // 目录在遍历时变化，下一次采样再算
+        }
+
+        return total;
+    }
+
+    /// <summary>用最近几秒的进度速率估算剩余秒数，避免单次跳变导致 ETA 乱跳。</summary>
+    private static double? EstimateEta(List<(double T, double F)> samples, double fraction, double elapsed)
+    {
+        if (fraction >= 0.999)
+        {
+            return 0;
+        }
+
+        if (elapsed < 1.2 || fraction <= 0.01)
+        {
+            return null;
+        }
+
+        double rate;
+        if (samples.Count >= 2)
+        {
+            var first = samples[0];
+            var last = samples[samples.Count - 1];
+            var dt = Math.Max(0.2, last.T - first.T);
+            var df = last.F - first.F;
+            rate = df > 0.004 ? df / dt : fraction / Math.Max(0.5, elapsed);
+        }
+        else
+        {
+            rate = fraction / Math.Max(0.5, elapsed);
+        }
+
+        if (rate <= 1e-5)
+        {
+            return null;
+        }
+
+        var eta = (1 - fraction) / rate;
+        if (double.IsNaN(eta) || double.IsInfinity(eta) || eta < 0)
+        {
+            return null;
+        }
+
+        return Math.Min(eta, 2 * 3600);
+    }
+
+    private static string FormatEta(double? eta)
+    {
+        if (eta is null)
+        {
+            return "正在估算剩余时间…";
+        }
+
+        if (eta <= 0.8)
+        {
+            return "即将完成";
+        }
+
+        var seconds = (int)Math.Round(eta.Value);
+        if (seconds < 60)
+        {
+            return $"预计剩余约 {seconds} 秒";
+        }
+
+        if (seconds < 3600)
+        {
+            return $"预计剩余约 {seconds / 60} 分 {seconds % 60:00} 秒";
+        }
+
+        return $"预计剩余约 {seconds / 3600} 小时 {(seconds % 3600) / 60} 分";
     }
 
     private static void TryDelete(string dir)

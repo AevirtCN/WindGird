@@ -170,12 +170,22 @@ internal static class Payload
         stream.CopyTo(file);
     }
 
-    /// <summary>调 7z 解压。失败时把 stderr 一起抛出来，别把错误吞掉。</summary>
-    public static void Decompress(string sevenZipExe, string archive, string destDir, Action<string>? log)
+    /// <summary>兼容旧调用：不需要进度回调时只传日志回调。</summary>
+    public static void Decompress(string sevenZipExe, string archive, string destDir, Action<string>? log) =>
+        Decompress(sevenZipExe, archive, destDir, null, log);
+
+    /// <summary>调 7z 解压，并按“已写入目标目录的字节数”汇报真实进度。</summary>
+    public static void Decompress(
+        string sevenZipExe,
+        string archive,
+        string destDir,
+        Action<double, long, long>? progress,
+        Action<string>? log)
     {
         Directory.CreateDirectory(destDir);
 
-        var psi = new ProcessStartInfo(sevenZipExe, $"x \"{archive}\" -o\"{destDir}\" -y -bso0 -bsp0")
+        var totalBytes = GetUncompressedSize(sevenZipExe, archive);
+        var psi = new ProcessStartInfo(sevenZipExe, $"x \"{archive}\" -o\"{destDir}\" -y -bso0 -bsp0 -bse1 -mmt=on")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -184,15 +194,100 @@ internal static class Payload
         };
 
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 7-Zip 解包器。");
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        _ = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        progress?.Invoke(0, 0, totalBytes);
 
-        if (process.ExitCode != 0)
+        while (!process.WaitForExit(150))
         {
-            throw new InvalidOperationException($"解压失败（7-Zip 退出码 {process.ExitCode}）：{stderr}\n{stdout}");
+            var done = totalBytes > 0 ? MeasureDirectoryBytes(destDir) : 0;
+            var fraction = totalBytes > 0 ? Math.Min(0.999, done / (double)totalBytes) : 0;
+            progress?.Invoke(fraction, done, totalBytes);
         }
 
+        process.WaitForExit();
+        var stderr = stderrTask.GetAwaiter().GetResult();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"解压失败（7-Zip 退出码 {process.ExitCode}）：{stderr}");
+        }
+
+        progress?.Invoke(1, totalBytes, totalBytes);
         log?.Invoke("7-Zip 解压完成。");
+    }
+
+    private static long GetUncompressedSize(string sevenZipExe, string archive)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(sevenZipExe, $"l -slt -ba \"{archive}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var process = Process.Start(psi);
+            if (process is null)
+            {
+                return 0;
+            }
+
+            var text = process.StandardOutput.ReadToEnd();
+            _ = process.StandardError.ReadToEnd();
+            if (!process.WaitForExit(10_000) || process.ExitCode != 0)
+            {
+                return 0;
+            }
+
+            long total = 0;
+            using var reader = new StringReader(text);
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (line.StartsWith("Size = ", StringComparison.OrdinalIgnoreCase)
+                    && long.TryParse(line.Substring(7).Trim(), out var size)
+                    && size > 0)
+                {
+                    total += size;
+                }
+            }
+
+            return total;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static long MeasureDirectoryBytes(string dir)
+    {
+        long total = 0;
+        try
+        {
+            if (!Directory.Exists(dir))
+            {
+                return 0;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    total += new FileInfo(file).Length;
+                }
+                catch
+                {
+                    // 正在写入的文件跳过
+                }
+            }
+        }
+        catch
+        {
+            // 目录在遍历时变化，下一次采样再算
+        }
+
+        return total;
     }
 }
