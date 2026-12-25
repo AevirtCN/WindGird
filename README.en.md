@@ -19,7 +19,8 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 - **Optional sample sharing**: after explicit consent and browser OAuth (GitHub / Gitee), the client forks the fixed sample repository `AevirtCN/WindGird-Features`, creates a branch, commits the sample and opens a Pull Request.
 - **Browser download pre-check**: reads Edge / Chrome / Brave / Firefox download links, pre-fetches up to 64 threads into the sandbox, blocks malicious links and cancels the browser download, then shows a WPF alert.
 - **Hardened sandbox**: low-integrity restricted token + Job Object; token or job failures fail closed.
-- **Installer and uninstaller**: single-file setup installs the root certificate, shortcuts, context-menu entry and uninstall entry; uninstall can keep or remove local user data.
+- **Installer and uninstaller**: single-file setup installs the root certificate, shortcuts, context-menu entry and uninstall entry; when an existing installation is detected it offers update install (only changed files), fresh install (removes old program and user data, with an optional compressed `.bin` config backup), and restore-my-config from a `.bin` backup; uninstall can keep or remove local user data.
+- **OTA updates**: default policy is auto download + verified silent install; switching to prompt-only auto download or disabling automatic updates is available in Settings → About.
 
 ## Screenshots
 

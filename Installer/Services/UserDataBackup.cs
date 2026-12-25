@@ -39,9 +39,43 @@ internal static class UserDataBackup
     public static string RoamingDataDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WindGird");
 
-    public static bool HasUserData =>
-        (Directory.Exists(UserDataDir) && Directory.EnumerateFileSystemEntries(UserDataDir).Any()) ||
-        (Directory.Exists(RoamingDataDir) && Directory.EnumerateFileSystemEntries(RoamingDataDir).Any());
+    public static bool HasUserData
+    {
+        get
+        {
+            try
+            {
+                if (Directory.Exists(RoamingDataDir) && Directory.EnumerateFileSystemEntries(RoamingDataDir).Any())
+                {
+                    return true;
+                }
+
+                if (!Directory.Exists(UserDataDir))
+                {
+                    return false;
+                }
+
+                foreach (var entry in Directory.EnumerateFileSystemEntries(UserDataDir))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (name.Equals("Updates", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("Sandbox", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("quarantine", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    return true;
+                }
+            }
+            catch
+            {
+                // 权限或占用问题：保守当作没有可备份配置
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>检测本机是否已安装 WindGird（安装目录、注册表卸载项或用户配置任一存在即视为已安装）。</summary>
     public static ExistingInstallInfo Detect(string? preferredTargetDir = null)
@@ -214,6 +248,12 @@ internal static class UserDataBackup
                 report?.Invoke("正在压缩用户配置（%APPDATA%\\WindGird）…");
                 AddDirectory(zip, RoamingDataDir, "roaming", ref count, ref bytes, _ => true);
             }
+        }
+
+        if (count == 0)
+        {
+            try { File.Delete(partPath); } catch { }
+            throw new InvalidOperationException("没有找到可备份的 WindGird 用户配置。");
         }
 
         File.Move(partPath, finalPath, overwrite: false);
