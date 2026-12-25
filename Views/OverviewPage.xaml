@@ -69,8 +69,8 @@
 
                         <!-- 模型摘要 -->
                         <Border Grid.Column="1" Width="300" VerticalAlignment="Center"
-                                CornerRadius="10" Padding="16,13"
-                                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                CornerRadius="12" Padding="16,13"
+                                Background="{StaticResource GlassCardBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1">
                             <StackPanel Spacing="6">
@@ -175,7 +175,7 @@
                                             </Grid.ColumnDefinitions>
 
                                             <Border Grid.Column="0" Width="26" Height="26" CornerRadius="13"
-                                                    Background="{ThemeResource ControlFillColorSecondaryBrush}" VerticalAlignment="Center">
+                                                    Background="{StaticResource GlassCardBrush}" VerticalAlignment="Center">
                                                 <FontIcon Glyph="&#xE721;" FontSize="12"
                                                           Foreground="{x:Bind VerdictBrush}" />
                                             </Border>
@@ -231,7 +231,7 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Border Width="50" Height="50" CornerRadius="25" Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                <Border Width="50" Height="50" CornerRadius="25" Background="{StaticResource GlassCardBrush}"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                     <TextBlock x:Name="HealthScoreText" Text="--" FontSize="16" FontFamily="Consolas"
                                                FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />

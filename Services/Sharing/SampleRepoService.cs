@@ -382,7 +382,7 @@ public static class SampleRepoService
             detectedAt = ctx.DetectedAt.ToString("O"),
             submittedAt = DateTimeOffset.Now.ToString("O"),
             submitter,
-            windgirdVersion = "1.3.0",
+            windgirdVersion = "1.3.1",
             source = "windgird-plus"
         };
     }

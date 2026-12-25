@@ -34,7 +34,7 @@ public sealed partial class OobeWindow : Window
         InitializeComponent();
 
         Title = "WindGird Plus 首次配置";
-        RootGrid.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        RootGrid.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(GlassBackdrop.SurfaceColor(false));
         try { _glass = GlassBackdrop.Apply(this, false); } catch { }
         Closed += (_, _) => _glass?.Dispose();
         try

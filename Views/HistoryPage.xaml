@@ -48,7 +48,7 @@
 
         <!-- 列表 -->
         <Border Grid.Row="1"
-                CornerRadius="8"
+                CornerRadius="12"
                 Background="{StaticResource GlassCardBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1">

@@ -11,7 +11,7 @@
     <AssemblyName>WindGird.Wpf</AssemblyName>
     <RootNamespace>WindGird.Wpf</RootNamespace>
     <ApplicationIcon>..\Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.3.0</Version>
+    <Version>1.3.1</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>

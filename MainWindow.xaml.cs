@@ -35,10 +35,17 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 720));
         TrySetWindowIcon();
 
-        // V1.2.2 全局液态玻璃：透明根容器 + 5% 磨砂系统背景 + 极弱实时高光。
-        // 红色/白色主题都不再把整窗背景刷成不透明，否则会把真实模糊完全遮住。
-        var dark = string.Equals(AppSettings.Current.Theme, "Dark", StringComparison.OrdinalIgnoreCase);
-        RootGrid.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        // V1.3.1 玻璃规范：
+        // · 窗口底层是 80% 不透明白色玻璃（深色主题为 80% 深色玻璃），叠在系统桌面模糊上，
+        //   保证深色壁纸下文字清晰可读；
+        // · 按钮、卡片与面板只保留 1% 白色磨砂，圆角 12px（见 App.xaml）。
+        var dark = ResolveDarkTheme();
+        RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark));
+        RootGrid.ActualThemeChanged += (_, _) =>
+        {
+            RootGrid.Background = new SolidColorBrush(
+                GlassBackdrop.SurfaceColor(RootGrid.ActualTheme == ElementTheme.Dark));
+        };
         Nav.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         ContentFrame.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
@@ -60,6 +67,19 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    private static bool ResolveDarkTheme()
+    {
+        var theme = AppSettings.Current.Theme;
+        if (string.Equals(theme, "Dark", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (string.Equals(theme, "Light", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        return Application.Current?.RequestedTheme == ApplicationTheme.Dark;
+    }
     /// <summary>
     /// 把系统白色标题栏扩展为应用内容：只保留透明的拖拽区与右上角系统按钮，
     /// 让标题栏和整个窗口共享同一层 5% 磨砂玻璃，不再出现白色外框。

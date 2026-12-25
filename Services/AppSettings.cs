@@ -72,7 +72,7 @@ public sealed class AppSettingsData
     /// <summary>增量扫描缓存：同模型/阈值/策略下，跳过未变化的干净文件。</summary>
     public bool IncrementalScanEnabled { get; set; } = true;
 
-    /// <summary>全局液态玻璃（WPF 弹窗 / OOBE / 主界面 Acrylic 背景）。</summary>
+    /// <summary>全局液态玻璃（80% 桌面虚化背景 + 1% 控件磨砂，圆角 12px）。</summary>
     public bool LiquidGlassEnabled { get; set; } = true;
 
     /// <summary>浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）。</summary>

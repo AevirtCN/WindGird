@@ -43,7 +43,7 @@
                 <Border VerticalAlignment="Center"
                         Padding="10,5"
                         CornerRadius="999"
-                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                        Background="{StaticResource GlassCardBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -78,7 +78,7 @@
                         </Grid.ColumnDefinitions>
 
                         <Button x:Name="ModeSmartBtn" Grid.Column="0" Tag="0" HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="8"
+                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="12"
                                 Click="ModeButton_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <FontIcon Glyph="&#xE945;" FontSize="14" />
@@ -87,7 +87,7 @@
                         </Button>
 
                         <Button x:Name="ModeFullBtn" Grid.Column="1" Tag="1" HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="8"
+                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="12"
                                 Click="ModeButton_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <FontIcon Glyph="&#xEDA2;" FontSize="14" />
@@ -96,7 +96,7 @@
                         </Button>
 
                         <Button x:Name="ModePartBtn" Grid.Column="2" Tag="2" HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="8"
+                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="12"
                                 Click="ModeButton_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <FontIcon Glyph="&#xE7F4;" FontSize="14" />
@@ -105,7 +105,7 @@
                         </Button>
 
                         <Button x:Name="ModeCustomBtn" Grid.Column="3" Tag="3" HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="8"
+                                HorizontalContentAlignment="Center" Padding="8,10" CornerRadius="12"
                                 Click="ModeButton_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="7">
                                 <FontIcon Glyph="&#xE8DA;" FontSize="14" />
@@ -118,10 +118,10 @@
 
                     <!-- 智能扫描 -->
                     <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.SmartModeVisibility, Mode=OneWay}">
-                        <Border Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                        <Border Background="{StaticResource GlassCardBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1"
-                                CornerRadius="8"
+                                CornerRadius="12"
                                 Padding="12,10">
                             <StackPanel Spacing="6">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -134,10 +134,10 @@
                     </StackPanel>
 
                     <!-- 全盘扫描 -->
-                    <Border Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                    <Border Background="{StaticResource GlassCardBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="12"
                             Padding="12,10"
                             Visibility="{x:Bind ViewModel.FullDiskModeVisibility, Mode=OneWay}">
                         <StackPanel Spacing="5">
@@ -196,8 +196,8 @@
 
                             <Border x:Name="DropZone" Grid.Column="0"
                                     Height="62"
-                                    CornerRadius="8"
-                                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                    CornerRadius="12"
+                                    Background="{StaticResource GlassCardBrush}"
                                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                                     BorderThickness="1"
                                     AllowDrop="True"
@@ -237,8 +237,8 @@
                             </StackPanel>
                         </Grid>
 
-                        <Border Background="{ThemeResource ControlFillColorTertiaryBrush}"
-                                CornerRadius="6"
+                        <Border Background="{StaticResource GlassCardStrongBrush}"
+                                CornerRadius="12"
                                 Padding="10,7">
                             <TextBlock Text="{x:Bind ViewModel.CustomSummaryText, Mode=OneWay}"
                                        FontFamily="Consolas"
@@ -366,10 +366,10 @@
                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
 
                 <!-- 完成摘要 -->
-                <Border CornerRadius="8"
+                <Border CornerRadius="12"
                         Padding="12,10"
                         Visibility="{x:Bind ViewModel.SummaryVisibility, Mode=OneWay}"
-                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                        Background="{StaticResource GlassCardBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1">
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -439,7 +439,7 @@
                                         </Grid.ColumnDefinitions>
 
                                         <Border Grid.Column="0" Width="30" Height="30" CornerRadius="15"
-                                                Background="{ThemeResource ControlFillColorSecondaryBrush}" VerticalAlignment="Center">
+                                                Background="{StaticResource GlassCardBrush}" VerticalAlignment="Center">
                                             <FontIcon Glyph="{x:Bind Glyph, Mode=OneWay}" FontSize="14"
                                                       Foreground="{x:Bind VerdictBrush, Mode=OneWay}" />
                                         </Border>
@@ -584,8 +584,8 @@
 
                             <!-- 检测依据 -->
                             <Border Visibility="{x:Bind ViewModel.SelectedFinding.EvidenceVisibility, Mode=OneWay}"
-                                    CornerRadius="8" Padding="10,8"
-                                    Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                                    CornerRadius="12" Padding="10,8"
+                                    Background="{StaticResource GlassCardBrush}">
                                 <StackPanel Spacing="5">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <FontIcon Glyph="&#xE9D9;" FontSize="12" VerticalAlignment="Center"
@@ -617,8 +617,8 @@
                             </Border>
                             <!-- 沙箱复核结果 -->
                             <Border Visibility="{x:Bind ViewModel.SelectedFinding.SandboxVisibility, Mode=OneWay}"
-                                    CornerRadius="8" Padding="10,8"
-                                    Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                                    CornerRadius="12" Padding="10,8"
+                                    Background="{StaticResource GlassCardBrush}">
                                 <StackPanel Spacing="4">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
@@ -695,7 +695,7 @@
                                                    FontSize="9.5" VerticalAlignment="Center"
                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                                         <Border Grid.Column="1" CornerRadius="4" Padding="4,1"
-                                                Background="{ThemeResource ControlFillColorSecondaryBrush}" VerticalAlignment="Center">
+                                                Background="{StaticResource GlassCardBrush}" VerticalAlignment="Center">
                                             <TextBlock Text="{x:Bind Kind}" FontSize="9" />
                                         </Border>
                                         <TextBlock Grid.Column="2" Text="{x:Bind FileName}" FontSize="10.5"

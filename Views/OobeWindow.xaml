@@ -52,8 +52,8 @@
                     <Border Style="{StaticResource CardBorder}" Padding="20">
                         <StackPanel Spacing="10">
                             <TextBlock Text="使用条款与隐私说明" FontSize="14" FontWeight="SemiBold" />
-                            <Border Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                                    CornerRadius="8" Padding="14" BorderThickness="1"
+                            <Border Background="{StaticResource GlassCardBrush}"
+                                    CornerRadius="12" Padding="14" BorderThickness="1"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                                 <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto">
                                     <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20" IsTextSelectionEnabled="True"
@@ -194,7 +194,7 @@
                                           OffContent="已关闭：只在扫描结果 / 隔离区手动点“提交样本”" />
                             <TextBlock Text="上传流程：检查样本库是否已有相同 SHA-256 → 在你的账户下 fork 目标仓库（若目标就是你的仓库则跳过）→ 新建 samples/ 分支 → 提交样本文件与 meta.json → 向目标仓库创建 Pull Request。"
                                        Style="{StaticResource HintText}" />
-                            <Border Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="8" Padding="12"
+                            <Border Background="{StaticResource GlassCardBrush}" CornerRadius="12" Padding="12"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="固定目标样本库（无需填写所有者）" FontWeight="SemiBold" FontSize="13" />
@@ -235,8 +235,8 @@
                             <TextBlock Text="配置完成" FontSize="17" FontWeight="SemiBold" />
                             <TextBlock Text="下面是你刚刚选择的配置，点“完成并进入 WindGird”后生效。"
                                        Style="{StaticResource PageSubtitle}" />
-                            <Border Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                                    CornerRadius="8" Padding="14" BorderThickness="1"
+                            <Border Background="{StaticResource GlassCardBrush}"
+                                    CornerRadius="12" Padding="14" BorderThickness="1"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                                 <TextBlock x:Name="SummaryText" FontSize="12.5" TextWrapping="Wrap" LineHeight="22"
                                            IsTextSelectionEnabled="True" />

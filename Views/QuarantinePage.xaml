@@ -97,7 +97,7 @@
 
                                 <Border Grid.Column="0"
                                         Width="34" Height="34"
-                                        CornerRadius="8"
+                                        CornerRadius="12"
                                         VerticalAlignment="Center"
                                         Background="{ThemeResource SystemFillColorCautionBackgroundBrush}">
                                     <FontIcon Glyph="&#xE72E;" FontSize="15"

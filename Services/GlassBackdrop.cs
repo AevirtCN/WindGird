@@ -10,13 +10,16 @@ namespace WindGird.UI.Services;
 
 /// <summary>
 /// V1.2.2 液态玻璃背景：真实模糊由系统合成器完成（不是把白色画刷调成半透明）。
-/// 透明度固定为 5% 磨砂层；Windows 10 走 SetWindowCompositionAttribute 兜底，
-/// Windows 11 22H2+ 走 DesktopAcrylicController 并保留 5% TintOpacity。
+/// 系统 Acrylic 只负责提供桌面模糊与极低 5% 磨砂底；
+/// 窗口的 80% 不透明底色由 XAML 的 GlassSurfaceBrush 叠加（见 App.xaml / MainWindow）。
+/// Windows 10 走 SetWindowCompositionAttribute 兜底，Windows 11 22H2+ 走 DesktopAcrylicController。
 /// </summary>
 public sealed class GlassBackdrop : IDisposable
 {
-    // 13 / 255 ≈ 5.1%：用户要求的“100% 透明 + 5% 磨砂”。
+    // 13 / 255 ≈ 5.1%：系统模糊层上的极低磨砂底，最终不透明度由 XAML 的 80% 表面层决定。
     public const float FrostOpacity = 0.05f;
+    // 204 / 255 = 80%：程序背景不透明度（用户要求 75%~85%）。
+    public const byte SurfaceAlpha = 204;
     private const uint LightFrostAbgr = 0x0DFFFFFF;
     private const uint DarkFrostAbgr = 0x0D2A170F;
 
@@ -32,6 +35,9 @@ public sealed class GlassBackdrop : IDisposable
         _window = window;
     }
 
+    /// <summary>程序窗口的 80% 不透明背景色（浅色白玻璃 / 深色蓝黑玻璃）。</summary>
+    public static Color SurfaceColor(bool dark) =>
+        dark ? Color.FromArgb(SurfaceAlpha, 15, 23, 42) : Color.FromArgb(SurfaceAlpha, 255, 255, 255);
     public static GlassBackdrop Apply(Window window, bool dark)
     {
         var backdrop = new GlassBackdrop(window);

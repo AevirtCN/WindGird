@@ -8,20 +8,39 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
-            <!-- V1.2.2 液态玻璃：5% 磨砂层 + 透明导航 -->
-            <SolidColorBrush x:Key="GlassCardBrush" Color="#0DFFFFFF" />
-            <SolidColorBrush x:Key="GlassCardStrongBrush" Color="#14FFFFFF" />
-            <SolidColorBrush x:Key="GlassStrokeBrush" Color="#26FFFFFF" />
+            <!--
+                V1.3.1 玻璃规范：
+                · 程序背景：80% 不透明白色玻璃层（叠在系统桌面模糊之上，深色壁纸下文字仍清晰）
+                · 按钮/卡片/面板：100% 透明 + 1% 白色磨砂（#03FFFFFF），圆角统一 12px
+            -->
+            <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#CCFFFFFF" />
+            <SolidColorBrush x:Key="GlassSurfaceDarkBrush" Color="#CC0F172A" />
+            <SolidColorBrush x:Key="GlassCardBrush" Color="#03FFFFFF" />
+            <SolidColorBrush x:Key="GlassCardStrongBrush" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="GlassControlBrush" Color="#03FFFFFF" />
+            <SolidColorBrush x:Key="GlassStrokeBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
             <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
             <SolidColorBrush x:Key="NavigationViewTopPaneBackground" Color="Transparent" />
             <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="NavigationViewItemBackground" Color="#03FFFFFF" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundPressed" Color="#0CFFFFFF" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#0CFFFFFF" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPressed" Color="#10FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#03FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#03FFFFFF" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#03FFFFFF" />
 
             <Style x:Key="CardBorder" TargetType="Border">
                 <Setter Property="Background" Value="{StaticResource GlassCardBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="12" />
             </Style>
 
             <Style x:Key="ElevatedCardBorder" TargetType="Border" BasedOn="{StaticResource CardBorder}">
@@ -57,12 +76,67 @@
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
 
-            <Style x:Key="GhostButton" TargetType="Button">
-                <Setter Property="Background" Value="Transparent" />
+            <!-- 玻璃按钮：透明底 + 1% 磨砂，12px 圆角；悬停/按下仅略微提高白色磨砂比例 -->
+            <Style x:Key="GlassButtonBase" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource GlassControlBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="12" />
                 <Setter Property="Padding" Value="12,6" />
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="RootBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    Padding="{TemplateBinding Padding}">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="#08FFFFFF" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Background" Value="#0EFFFFFF" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootBorder.Opacity" Value="0.45" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style TargetType="Button" BasedOn="{StaticResource GlassButtonBase}" />
+
+            <Style x:Key="GhostButton" TargetType="Button" BasedOn="{StaticResource GlassButtonBase}">
+                <Setter Property="Padding" Value="12,6" />
+            </Style>
+
+            <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource GlassButtonBase}">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
             </Style>
 
             <Style x:Key="IconGhostButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">

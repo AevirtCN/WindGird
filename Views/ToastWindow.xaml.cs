@@ -15,17 +15,36 @@ using WindGird.UI.Services;
 namespace WindGird.UI.Views;
 
 /// <summary>
-/// V1.2.2 右下角液态玻璃弹窗（WinUI 3 合成器版本）：
-/// 透明根容器 + 5% 磨砂系统 Acrylic + 跟随鼠标的极弱高光。
+/// V1.3.1 右下角液态玻璃弹窗（WinUI 3 合成器版本）：
+/// 80% 桌面虚化底 + 1% 磨砂控件 + 跟随鼠标的极弱高光，12px 圆角。
 /// </summary>
 public sealed partial class ToastWindow : Window
 {
-    private const int WidthPx = 404;
-    private const int HeightPx = 132;
+    private const int WidthDip = 404;
+    private const int HeightDip = 132;
+    private const int RadiusDip = 12;
+    private const int EdgeMarginDip = 12;
+    private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
+    private const long WsBorder = 0x00800000L;
+    private const long WsDlgFrame = 0x00400000L;
+    private const long WsCaption = 0x00C00000L;
+    private const long WsThickFrame = 0x00040000L;
+    private const long WsSysMenu = 0x00080000L;
+    private const long WsExDlgModalFrame = 0x00000001L;
+    private const long WsExWindowEdge = 0x00000100L;
+    private const long WsExClientEdge = 0x00000200L;
+    private const long WsExStaticEdge = 0x00020000L;
     private const long WsExToolWindow = 0x00000080L;
     private const long WsExNoActivate = 0x08000000L;
     private const int SwShowNoActivate = 4;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpFrameChanged = 0x0020;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
 
     private readonly int _slot;
     private readonly Action? _action;
@@ -39,6 +58,11 @@ public sealed partial class ToastWindow : Window
     private bool _pointerActive;
     private double _glowPhase;
     private bool _dismissed;
+    private double _scale = 1.0;
+    private int _widthPx = WidthDip;
+    private int _heightPx = HeightDip;
+    private int _radiusPx = RadiusDip;
+    private int _edgeMarginPx = EdgeMarginDip;
 
     public ToastWindow(string title, string body, string kind, string? actionText, Action? action,
         int slot, Action<ToastWindow>? closed = null)
@@ -68,6 +92,8 @@ public sealed partial class ToastWindow : Window
         Root.Loaded += (_, _) =>
         {
             AnimateIn();
+            RefreshMetrics();
+            MakeBorderless();
             ApplyRoundedRegion();
         };
 
@@ -89,8 +115,34 @@ public sealed partial class ToastWindow : Window
         };
     }
 
+    private void RefreshMetrics()
+    {
+        try
+        {
+            var hwnd = WindowNative.GetWindowHandle(this);
+            if (hwnd != IntPtr.Zero)
+            {
+                var dpi = GetDpiForWindow(hwnd);
+                if (dpi >= 48)
+                {
+                    _scale = dpi / 96.0;
+                }
+            }
+        }
+        catch
+        {
+            _scale = 1.0;
+        }
+
+        _widthPx = Math.Max(1, (int)Math.Round(WidthDip * _scale));
+        _heightPx = Math.Max(1, (int)Math.Round(HeightDip * _scale));
+        _radiusPx = Math.Max(1, (int)Math.Round(RadiusDip * _scale));
+        _edgeMarginPx = Math.Max(0, (int)Math.Round(EdgeMarginDip * _scale));
+    }
+
     private void ConfigureWindow()
     {
+        RefreshMetrics();
         try
         {
             if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -107,24 +159,59 @@ public sealed partial class ToastWindow : Window
             // 某些旧系统 Presenter 能力有限，不影响弹窗内容
         }
 
+        MakeBorderless();
         PositionWindow();
-
-        try
-        {
-            var hwnd = WindowNative.GetWindowHandle(this);
-            var ex = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
-            SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(ex | WsExToolWindow | WsExNoActivate));
-        }
-        catch
-        {
-            // 防抢焦点/圆角裁剪失败时退化为普通置顶窗口
-        }
-
         ApplyRoundedRegion();
     }
 
     /// <summary>
-    /// 用圆角窗口区域裁掉 Win10 无边框窗口的四角与系统方框。
+    /// 真正去掉 Win32 边框：OverlappedPresenter.SetBorderAndTitleBar(false, false) 在 Win10 上
+    /// 仍会保留 WS_BORDER / WS_SYSMENU（画出一圈 1px 白框），并可能保留 WS_EX_WINDOWEDGE。
+    /// 这里直接清掉这些样式并刷新边框缓存；Win11 上同时关闭 DWM 自带描边/圆角，圆角完全交给
+    /// SetWindowRgn，避免系统圆角与 XAML 12px 圆角错位露白。
+    /// </summary>
+    private void MakeBorderless()
+    {
+        try
+        {
+            var hwnd = WindowNative.GetWindowHandle(this);
+            if (hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var style = GetWindowLongPtr(hwnd, GwlStyle).ToInt64();
+            style &= ~(WsBorder | WsDlgFrame | WsCaption | WsThickFrame | WsSysMenu);
+            SetWindowLongPtr(hwnd, GwlStyle, new IntPtr(style));
+
+            var ex = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+            ex = (ex | WsExToolWindow | WsExNoActivate)
+                 & ~(WsExDlgModalFrame | WsExWindowEdge | WsExClientEdge | WsExStaticEdge);
+            SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(ex));
+
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+            try
+            {
+                var noRound = 1; // DWMWCP_DONOTROUND
+                DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref noRound, sizeof(int));
+                var none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+                DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref none, sizeof(int));
+            }
+            catch
+            {
+                // Windows 10 没有这些 DWM 属性；清掉 Win32 样式后已无系统边框。
+            }
+        }
+        catch
+        {
+            // 样式清理失败时仍保留圆角区域裁剪
+        }
+    }
+
+    /// <summary>
+    /// 按当前 DPI 用圆角窗口区域裁出 12px 圆角（物理像素 = DIP × 缩放），
+    /// 避免高 DPI 下固定 404×132 区域与 XAML 尺寸不一致露出白边。
     /// AppWindow.Show/MoveAndResize 可能重置 HWND 区域，所以显示后再补一次。
     /// </summary>
     private void ApplyRoundedRegion()
@@ -137,7 +224,7 @@ public sealed partial class ToastWindow : Window
                 return;
             }
 
-            var region = CreateRoundRectRgn(0, 0, WidthPx + 1, HeightPx + 1, 24, 24);
+            var region = CreateRoundRectRgn(0, 0, _widthPx + 1, _heightPx + 1, _radiusPx * 2, _radiusPx * 2);
             if (region != IntPtr.Zero)
             {
                 SetWindowRgn(hwnd, region, true);
@@ -154,9 +241,10 @@ public sealed partial class ToastWindow : Window
         try
         {
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-            var x = area.X + area.Width - WidthPx - 12;
-            var y = area.Y + area.Height - HeightPx - 12 - Math.Max(0, _slot) * (HeightPx - 4);
-            AppWindow.MoveAndResize(new RectInt32(x, y, WidthPx, HeightPx));
+            var gap = Math.Max(0, (int)Math.Round(4 * _scale));
+            var x = area.X + area.Width - _widthPx - _edgeMarginPx;
+            var y = area.Y + area.Height - _heightPx - _edgeMarginPx - Math.Max(0, _slot) * (_heightPx - gap);
+            AppWindow.MoveAndResize(new RectInt32(x, y, _widthPx, _heightPx));
         }
         catch
         {
@@ -171,15 +259,21 @@ public sealed partial class ToastWindow : Window
             AppWindow.Show();
             var hwnd = WindowNative.GetWindowHandle(this);
             ShowWindow(hwnd, SwShowNoActivate);
+            RefreshMetrics();
+            MakeBorderless();
             PositionWindow();
+            MakeBorderless();
             ApplyRoundedRegion();
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ApplyRoundedRegion);
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                MakeBorderless();
+                ApplyRoundedRegion();
+            });
         }
         catch
         {
             try { Activate(); } catch { }
         }
-
         _glowTimer.Start();
         _dismissTimer.Start();
     }
@@ -246,25 +340,25 @@ public sealed partial class ToastWindow : Window
                 AccentBar.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 220, 38, 38));
                 IconText.Text = "!";
                 IconText.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 220, 38, 38));
-                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(56, 253, 236, 236));
+                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 253, 236, 236));
                 break;
             case "warning":
                 AccentBar.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 229, 154, 47));
                 IconText.Text = "!";
                 IconText.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 194, 116, 12));
-                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(56, 254, 243, 226));
+                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 254, 243, 226));
                 break;
             case "clean":
                 AccentBar.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 34, 160, 107));
                 IconText.Text = "✓";
                 IconText.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 22, 163, 74));
-                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(56, 232, 247, 239));
+                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 232, 247, 239));
                 break;
             default:
                 AccentBar.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 37, 99, 235));
                 IconText.Text = "i";
                 IconText.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 37, 99, 235));
-                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(56, 234, 242, 255));
+                IconBadge.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 234, 242, 255));
                 break;
         }
     }
@@ -318,4 +412,14 @@ public sealed partial class ToastWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter,
+        int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 }
