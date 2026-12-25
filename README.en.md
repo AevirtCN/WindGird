@@ -1,4 +1,4 @@
-# WindGird Plus 1.2.5
+# WindGird Plus 1.3.0
 
 ![Overview](docs/screenshots/app-overview.png)
 
@@ -8,6 +8,8 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 
 - **Detection models**: six Availtr models bundled — `Availtr V3.2-Speedy` by default, plus `V3.2-Max`, `V3.2-Turbo`, `M1`, `V3.2-Ultra` and `V3.2` (all at threshold 0.90, auto-applied when switching models); 1,537-dimensional PE features and ONNX Runtime 1.20.1 CPU inference.
 - **Scan modes**: Smart, Full, Custom and Explorer right-click scan.
+- **Detection evidence and false-positive feedback**: selecting a finding shows model score/threshold, entropy, suspicious APIs, signer status, overlay/embedded PE details, macro/PDF active content and sandbox results; suspicious or malicious items can export a local JSON feedback report without uploading anything.
+- **Incremental scan cache**: unchanged clean files are skipped when path, size, mtime, model, threshold and scan policy all match; only clean verdicts are cached, archive contents are re-analyzed, and the setting can be disabled in Settings.
 - **Deep inspection**: embedded 7-Zip extraction, image / PDF / Office overlay data and embedded PE, macro and PDF active content, entropy checks and sandbox behavior review.
 - **Publisher signature trust**: only Microsoft-signed files and files signed by this project's pinned certificate are trusted; everything else still goes through model scoring.
 - **Quarantine**: AES-256-GCM encrypted storage with DPAPI master key and restore / permanent delete guarded by a secure-desktop challenge.

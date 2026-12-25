@@ -91,6 +91,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool sandboxCheckEnabled = true;
 
+    [ObservableProperty]
+    private bool incrementalScanEnabled = true;
+
     // ================= 样本共享与账户 =================
 
     [ObservableProperty]
@@ -270,6 +273,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             OverlayScanEnabled = c.OverlayScanEnabled;
             EntropyCheckEnabled = c.EntropyCheckEnabled;
             SandboxCheckEnabled = c.SandboxCheckEnabled;
+            IncrementalScanEnabled = c.IncrementalScanEnabled;
             SampleUploadConsent = c.SampleUploadConsent;
             AutoUploadSamples = c.AutoUploadSamples;
             UploadProviderIndex = string.Equals(c.PreferredUploadProvider, "gitee", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
@@ -399,6 +403,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.OverlayScanEnabled = OverlayScanEnabled;
         c.EntropyCheckEnabled = EntropyCheckEnabled;
         c.SandboxCheckEnabled = SandboxCheckEnabled;
+        c.IncrementalScanEnabled = IncrementalScanEnabled;
         c.SampleUploadConsent = SampleUploadConsent;
         c.AutoUploadSamples = AutoUploadSamples && SampleUploadConsent;
         c.PreferredUploadProvider = UploadProviderIndex == 1 ? "gitee" : "github";

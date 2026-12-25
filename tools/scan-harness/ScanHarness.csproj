@@ -17,6 +17,7 @@
     <Compile Include="..\..\Services\LocalScanner.cs" Link="Shared\LocalScanner.cs" />
     <Compile Include="..\..\Services\AppSettings.cs" Link="Shared\AppSettings.cs" />
     <Compile Include="..\..\Services\AuditLog.cs" Link="Shared\AuditLog.cs" />
+    <Compile Include="..\..\Services\NetFxCompat.cs" Link="Shared\NetFxCompat.cs" />
     <Compile Include="..\..\Services\Security\AuthenticodeTrust.cs" Link="Shared\AuthenticodeTrust.cs" />
     <Compile Include="..\..\Services\Engine\*.cs" LinkBase="Shared\Engine" />
   </ItemGroup>

@@ -43,6 +43,9 @@ public sealed class ScanRequest
 
     /// <summary>自定义扫描时把干净文件也列出来；目录级扫描只列命中与可疑项。</summary>
     public bool ShowClean { get; init; }
+
+    /// <summary>增量扫描缓存：同模型/阈值/策略下，未变化的干净文件直接跳过重复推理。</summary>
+    public bool EnableCache { get; init; } = true;
 }
 
 public sealed class ScanFinding
@@ -73,7 +76,17 @@ public sealed class ScanFinding
     /// <summary>沙箱判定恶意后已自动加密隔离原文件。</summary>
     public bool AutoQuarantined { get; set; }
 
+    /// <summary>检测依据明细（模型分、熵值、API、签名、叠加数据、沙箱等），供结果详情页展示。</summary>
+    public List<ScanEvidence> Evidence { get; set; } = [];
+
     public bool InArchive => !string.IsNullOrEmpty(ContainerPath);
+}
+
+public sealed class ScanEvidence
+{
+    public string Label { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
 }
 
 public sealed class InferenceLogEntry
@@ -99,6 +112,7 @@ public sealed class ScanProgress
     public int Skipped { get; set; }
     public int Errors { get; set; }
     public int Archives { get; set; }
+    public int CacheHits { get; set; }
     public string CurrentFile { get; set; } = string.Empty;
     public TimeSpan Elapsed { get; set; }
 
@@ -125,6 +139,7 @@ public sealed class ScanSummary
     public int SandboxRuns { get; set; }
     public int SandboxConfirmed { get; set; }
     public int SandboxQuarantined { get; set; }
+    public int CacheHits { get; set; }
     public TimeSpan Elapsed { get; set; }
     public bool Canceled { get; set; }
     public string Error { get; set; } = string.Empty;
@@ -163,6 +178,7 @@ public sealed class ScanEngine
     private int _totalFiles, _filesScanned, _threats, _suspicious, _skipped, _errors;
     private int _archives, _overlayHits, _macroHits, _entropyHits, _trusted;
     private int _sandboxRuns, _sandboxConfirmed, _sandboxQuarantined;
+    private int _cacheHits;
     private int _loggedErrors;
     private string _currentFile = string.Empty;
     private long _lastProgressTick;
@@ -355,12 +371,14 @@ public sealed class ScanEngine
             SandboxRuns = _sandboxRuns,
             SandboxConfirmed = _sandboxConfirmed,
             SandboxQuarantined = _sandboxQuarantined,
+            CacheHits = _cacheHits,
             Elapsed = _sw.Elapsed,
             Canceled = canceled
         };
 
+        ScanCache.Save();
         AuditLog.Write("scan", "session", true,
-            $"mode={_req.Mode} model={_model.Id} strength={_strength.Level} scanned={summary.FilesScanned} mal={summary.Malicious} sus={summary.Suspicious} skip={summary.Skipped} err={summary.Errors} sandbox={summary.SandboxRuns}/{summary.SandboxConfirmed}/{summary.SandboxQuarantined} ms={(long)summary.Elapsed.TotalMilliseconds}");
+            $"mode={_req.Mode} model={_model.Id} strength={_strength.Level} scanned={summary.FilesScanned} mal={summary.Malicious} sus={summary.Suspicious} skip={summary.Skipped} err={summary.Errors} cache={summary.CacheHits} sandbox={summary.SandboxRuns}/{summary.SandboxConfirmed}/{summary.SandboxQuarantined} ms={(long)summary.Elapsed.TotalMilliseconds}");
 
         return summary;
     }
@@ -392,6 +410,27 @@ public sealed class ScanEngine
 
     private string DisplayOf(WorkItem item) =>
         string.IsNullOrEmpty(item.ContainerChain) ? item.Path : item.ContainerChain;
+
+    private string CachePolicy =>
+        $"v1|{_strength.Level}|{_req.EnableOverlay}|{_req.EnableEntropy}|{_req.EnableArchive}|{_req.EnableSandbox}|{_req.SandboxTimeoutMs}";
+
+    private void TryCacheClean(WorkItem item, FileInfo fi, double score, string sha)
+    {
+        if (!_req.EnableCache || item.Depth != 0 || !string.IsNullOrEmpty(item.ContainerPath) || item.Force)
+        {
+            return;
+        }
+
+        try
+        {
+            ScanCache.PutClean(item.Path, fi.Length, fi.LastWriteTimeUtc.Ticks,
+                _model.Id, _req.Threshold, CachePolicy, score, sha);
+        }
+        catch
+        {
+            // 缓存写入失败不影响扫描
+        }
+    }
 
     private async Task ScanOneAsync(WorkItem item, CancellationToken ct)
     {
@@ -456,6 +495,32 @@ public sealed class ScanEngine
         var isArchive = ArchiveScanner.IsArchive(ext);
         var isDoc = OverlayAnalyzer.IsSupported(ext);
         var isPeExt = PeExtensions.Contains(ext);
+
+        // 0) 增量缓存：只对磁盘上的顶层、未变化的干净文件生效；压缩包 / 压缩包内文件 / 单文件强制扫描不走缓存
+        if (_req.EnableCache && item.Depth == 0 && string.IsNullOrEmpty(item.ContainerPath) && !item.Force && !isArchive)
+        {
+            try
+            {
+                if (ScanCache.TryGetClean(path, size, fi.LastWriteTimeUtc.Ticks, _model.Id, _req.Threshold, CachePolicy, out var cached))
+                {
+                    Interlocked.Increment(ref _cacheHits);
+                    if (_req.ShowClean)
+                    {
+                        var hit = MakeFinding(item, name, display, size, "clean", cached.Score,
+                            $"增量缓存命中：文件未变化，且上次在 {_model.Name}（阈值 {_req.Threshold:0.000000}）下判定安全，已跳过重复推理。",
+                            ["增量缓存"]);
+                        hit.Sha256 = cached.Sha256;
+                        EmitFinding(hit);
+                    }
+
+                    return;
+                }
+            }
+            catch
+            {
+                // 缓存读取失败时照常走完整分析
+            }
+        }
 
         // 1) 压缩包：解包后递归
         if (isArchive)
@@ -653,13 +718,14 @@ public sealed class ScanEngine
 
         // 熵值引擎
         var entropyLooksPacked = false;
+        EntropyResult? entropyReport = null;
         if (_req.EnableEntropy && data.Length <= 64 * 1024 * 1024)
         {
-            var entropy = EntropyAnalyzer.Analyze(data);
-            entropyLooksPacked = entropy.LooksPacked;
+            entropyReport = EntropyAnalyzer.Analyze(data);
+            entropyLooksPacked = entropyReport.LooksPacked;
             if (entropyLooksPacked)
             {
-                tags.Add($"高熵 {entropy.Overall:0.00}（疑似加壳/加密）");
+                tags.Add($"高熵 {entropyReport.Overall:0.00}（疑似加壳/加密）");
                 Interlocked.Increment(ref _entropyHits);
             }
         }
@@ -725,6 +791,11 @@ public sealed class ScanEngine
         finding.IsPe = true;
         finding.ModelName = _model.Name;
 
+        if (verdict != "clean" || _req.ShowClean)
+        {
+            finding.Evidence = BuildPeEvidence(item, outcome, entropyReport, api, modelMalicious);
+        }
+
         if (outcome.Score >= outcome.Threshold - 0.02 && outcome.Score < outcome.Threshold)
         {
             finding.Note = $"恶意概率 {outcome.Score:0.000000} 非常接近判定阈值 {outcome.Threshold:0.000000}，建议结合文件来源判断。";
@@ -735,6 +806,11 @@ public sealed class ScanEngine
         if (sb is not null)
         {
             ApplySandbox(finding, sb);
+        }
+
+        if (verdict == "clean")
+        {
+            TryCacheClean(item, fi, outcome.Score, outcome.Sha256);
         }
 
         if (verdict != "clean")
@@ -750,6 +826,71 @@ public sealed class ScanEngine
             EmitFinding(finding);
         }
     }
+
+    private List<ScanEvidence> BuildPeEvidence(WorkItem item, ScanOutcome outcome, EntropyResult? entropy, ApiStringReport? api, bool modelMalicious)
+    {
+        var list = new List<ScanEvidence>
+        {
+            new()
+            {
+                Label = "模型判定",
+                Value = $"{_model.Name} · 恶意概率 {outcome.Score:0.000000}",
+                Detail = $"判定阈值 {outcome.Threshold:0.000000} · {(modelMalicious ? "已达到阈值" : "未达到阈值")}"
+            }
+        };
+
+        if (entropy is not null)
+        {
+            list.Add(new ScanEvidence
+            {
+                Label = "熵值分析",
+                Value = entropy.LooksPacked
+                    ? $"高熵 {entropy.Overall:0.00}（疑似加壳 / 加密）"
+                    : $"熵值 {entropy.Overall:0.00}（正常范围）",
+                Detail = entropy.MaxWindow > entropy.Overall + 0.05
+                    ? $"局部峰值 {entropy.MaxWindow:0.00} · 高熵窗口 {entropy.HighWindows}/{entropy.Windows}"
+                    : $"高熵窗口 {entropy.HighWindows}/{entropy.Windows}"
+            });
+        }
+
+        if (api is not null)
+        {
+            list.Add(new ScanEvidence
+            {
+                Label = "高危 API / 命令",
+                Value = api.IsSuspicious ? $"命中 {api.Score} 分" : "未命中高危规则",
+                Detail = api.Summary
+            });
+        }
+
+        if (item.Depth == 0 && string.IsNullOrEmpty(item.ContainerPath) && File.Exists(item.Path))
+        {
+            try
+            {
+                var sig = AuthenticodeTrust.Describe(item.Path, AppSettings.Current.TrustedPublisherThumbprint);
+                list.Add(new ScanEvidence
+                {
+                    Label = "发布者签名",
+                    Value = sig.Signed
+                        ? sig.Pinned ? "已签名（受信任发布者）" : "已签名（第三方发布者）"
+                        : "无签名或签名无效",
+                    Detail = sig.Signed
+                        ? $"签名者：{ShortText(sig.Subject, 120)}"
+                        : "未通过 Authenticode 签名校验"
+                });
+            }
+            catch
+            {
+                // 签名描述失败不影响详情展示
+            }
+        }
+
+        return list;
+    }
+
+    private static string ShortText(string text, int max) =>
+        string.IsNullOrEmpty(text) || text.Length <= max ? text : text[..(max - 1)] + "…";
+
     // ================= 文档 / 图片 叠加检测 =================
 
     private void AnalyzeDocument(WorkItem item, byte[] data, FileInfo fi, string name, string display, CancellationToken ct)
@@ -757,11 +898,18 @@ public sealed class ScanEngine
         if (!_req.EnableOverlay)
         {
             // 只开了熵值：整文件熵值检测
-            if (_req.EnableEntropy && EntropyAnalyzer.Analyze(data).LooksPacked)
+            var entropyOnly = _req.EnableEntropy ? EntropyAnalyzer.Analyze(data) : null;
+            if (entropyOnly is { LooksPacked: true })
             {
                 Interlocked.Increment(ref _entropyHits);
-                var e = EntropyAnalyzer.Analyze(data).Overall;
+                var e = entropyOnly.Overall;
                 var sf = MakeFinding(item, name, display, fi.Length, "suspicious", 0, $"高熵文件（整体熵 {e:0.00}），疑似加密/压缩载荷。", [$"高熵 {e:0.00}"]);
+                sf.Evidence.Add(new ScanEvidence
+                {
+                    Label = "熵值分析",
+                    Value = $"高熵 {entropyOnly.Overall:0.00}（疑似加壳 / 加密）",
+                    Detail = $"局部峰值 {entropyOnly.MaxWindow:0.00} · 高熵窗口 {entropyOnly.HighWindows}/{entropyOnly.Windows}；未启用叠加扫描"
+                });
                 Log("熵值", name, string.Empty, "高熵文件，疑似加密/压缩载荷 → " + (_req.EnableSandbox ? "移交沙箱复核" : "标记可疑"), "suspicious", 0);
 
                 if (_req.EnableSandbox)
@@ -790,6 +938,10 @@ public sealed class ScanEngine
             {
                 EmitFinding(MakeFinding(item, name, display, fi.Length, "clean", 0, "未启用叠加扫描，未发现异常。", []));
             }
+            else
+            {
+                TryCacheClean(item, fi, 0, string.Empty);
+            }
 
             return;
         }
@@ -813,6 +965,8 @@ public sealed class ScanEngine
         var note = report.Describe();
         long elapsed = 0;
         SandboxResult? sb = null;
+        ScanOutcome? embeddedOutcome = null;
+        ApiStringReport? embeddedApi = null;
 
         if (report.EmbeddedPeOffset >= 0)
         {
@@ -832,6 +986,7 @@ public sealed class ScanEngine
 
                 sw.Stop();
                 elapsed = sw.ElapsedMilliseconds;
+                embeddedOutcome = outcome;
                 score = outcome.Score;
                 sha = outcome.Sha256;
                 modelUsed = _model.Name;
@@ -853,6 +1008,7 @@ public sealed class ScanEngine
                     if (_req.EnableSandbox)
                     {
                         var api = ApiStringAnalyzer.Analyze(embedded);
+                        embeddedApi = api;
                         if (api.IsSuspicious)
                         {
                             tags.Add($"高危 API 字符串 {api.Score} 分");
@@ -927,10 +1083,16 @@ public sealed class ScanEngine
         finding.Sha256 = sha;
         finding.ModelName = modelUsed;
         finding.ElapsedMs = elapsed;
+        finding.Evidence = BuildDocumentEvidence(report, embeddedOutcome, embeddedApi);
 
         if (sb is not null)
         {
             ApplySandbox(finding, sb);
+        }
+
+        if (verdict == "clean")
+        {
+            TryCacheClean(item, fi, score, sha);
         }
 
         if (verdict != "clean")
@@ -947,6 +1109,58 @@ public sealed class ScanEngine
             EmitFinding(finding);
         }
     }
+    private List<ScanEvidence> BuildDocumentEvidence(OverlayReport report, ScanOutcome? embeddedOutcome, ApiStringReport? embeddedApi)
+    {
+        var list = new List<ScanEvidence>();
+
+        list.Add(new ScanEvidence
+        {
+            Label = "叠加数据",
+            Value = report.HasOverlay
+                ? $"尾部附加 {HistoryEntry.FormatSize(report.OverlaySize)} · 熵 {report.OverlayEntropy:0.00}（正常文件应在 {report.LogicalEnd} 字节结束）"
+                : "未发现尾部附加数据"
+        });
+
+        list.Add(new ScanEvidence
+        {
+            Label = "内嵌可执行文件",
+            Value = report.EmbeddedPeOffset >= 0
+                ? $"发现内嵌 PE @0x{report.EmbeddedPeOffset:X} · {HistoryEntry.FormatSize(report.EmbeddedPeSize)}"
+                : "未发现",
+            Detail = embeddedOutcome is not null
+                ? $"模型 {_model.Name} · 恶意概率 {embeddedOutcome.Score:0.000000} · 阈值 {embeddedOutcome.Threshold:0.000000} · {(embeddedOutcome.IsMalicious ? "命中阈值" : "未达到阈值")}"
+                : string.Empty
+        });
+
+        if (embeddedApi is not null)
+        {
+            list.Add(new ScanEvidence
+            {
+                Label = "内嵌 PE 高危 API",
+                Value = embeddedApi.IsSuspicious ? $"命中 {embeddedApi.Score} 分" : "未命中高危规则",
+                Detail = embeddedApi.Summary
+            });
+        }
+
+        list.Add(new ScanEvidence
+        {
+            Label = "宏 / PDF 主动内容",
+            Value = report.MacroEnabled || report.HasActivePdfContent
+                ? (report.MacroEnabled ? "检测到 VBA 宏工程" : string.Empty) +
+                  (report.MacroEnabled && report.HasActivePdfContent ? " · " : string.Empty) +
+                  (report.HasActivePdfContent ? $"PDF 主动内容：{report.PdfFlags}" : string.Empty)
+                : "未发现",
+            Detail = report.MacroEnabled && !string.IsNullOrEmpty(report.MacroDetail) ? report.MacroDetail : string.Empty
+        });
+
+        if (!string.IsNullOrEmpty(report.FileKind))
+        {
+            list.Add(new ScanEvidence { Label = "文件格式", Value = report.FileKind });
+        }
+
+        return list;
+    }
+
     // ================= 通用文件（自定义扫描的非 PE/文档） =================
 
     private void AnalyzeGeneric(WorkItem item, byte[] data, FileInfo fi, string name, string display, CancellationToken ct)
@@ -1054,6 +1268,12 @@ public sealed class ScanEngine
         finding.SandboxVerdict = sb.Verdict;
         finding.SandboxScore = sb.Score;
         finding.SandboxSummary = sb.Summary;
+        finding.Evidence.Add(new ScanEvidence
+        {
+            Label = "沙箱复核",
+            Value = (sb.Method == "dynamic" ? "动态运行 " : "静态复核 ") + $"{sb.Score} 分 · {SandboxVerdictText(sb.Verdict)}",
+            Detail = sb.Summary
+        });
 
         var prefix = string.IsNullOrEmpty(finding.Note) ? string.Empty : finding.Note + "；";
         if (sb.IsMalicious)
@@ -1075,6 +1295,14 @@ public sealed class ScanEngine
             finding.Note = prefix + sb.Summary + "。";
         }
     }
+
+    private static string SandboxVerdictText(string verdict) => verdict switch
+    {
+        "malicious" => "确认恶意",
+        "suspicious" => "发现可疑行为",
+        "clean" => "未发现异常",
+        _ => "无结论"
+    };
 
     /// <summary>沙箱确认恶意后自动隔离磁盘上的原文件，返回隔离区条目 Id；不在磁盘 / 隔离失败返回 null。</summary>
     private string? TryAutoQuarantine(ScanFinding finding)
@@ -1369,6 +1597,7 @@ public sealed class ScanEngine
             Skipped = Volatile.Read(ref _skipped),
             Errors = Volatile.Read(ref _errors),
             Archives = Volatile.Read(ref _archives),
+            CacheHits = Volatile.Read(ref _cacheHits),
             CurrentFile = Volatile.Read(ref _currentFile),
             Elapsed = _sw.Elapsed
         };

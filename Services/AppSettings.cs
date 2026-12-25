@@ -69,6 +69,9 @@ public sealed class AppSettingsData
     /// <summary>沙箱观察窗口（秒）。窗口结束后强制结束样本进程树。</summary>
     public int SandboxTimeoutSeconds { get; set; } = 6;
 
+    /// <summary>增量扫描缓存：同模型/阈值/策略下，跳过未变化的干净文件。</summary>
+    public bool IncrementalScanEnabled { get; set; } = true;
+
     /// <summary>全局液态玻璃（WPF 弹窗 / OOBE / 主界面 Acrylic 背景）。</summary>
     public bool LiquidGlassEnabled { get; set; } = true;
 

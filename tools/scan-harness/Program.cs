@@ -94,6 +94,10 @@ try
     var binPath = Path.Combine(root, "blob.bin");
     File.WriteAllBytes(binPath, rnd);
 
+    var cleanSample = Path.Combine(root, "clean_sample.exe");
+    var sevenZip = @"C:\Program Files\7-Zip\7z.exe";
+    if (File.Exists(sevenZip)) File.Copy(sevenZip, cleanSample, true);
+
     var subPath = Path.Combine(root, "sub", "ok.dll");
     Directory.CreateDirectory(Path.GetDirectoryName(subPath)!);
     File.Copy(notepad, subPath, true);
@@ -150,6 +154,43 @@ try
         Console.WriteLine($"  finding: {f.FileName} -> {f.Verdict} score={f.Score:0.0000} tags=[{string.Join(",", f.Tags)}] note={f.Note}");
     }
 
+    // ===== 4b. 检测依据 + 增量缓存 =====
+    var evilForEvidence = r2.Findings.FirstOrDefault(f => f.FileName == "evil.jpg");
+    Check("误报项带检测依据（模型/签名/沙箱）", evilForEvidence?.Evidence.Any(e => e.Label == "内嵌可执行文件") == true && r2.Findings.FirstOrDefault(f => f.FileName == "doc.pdf")?.Evidence.Any(e => e.Label == "叠加数据") == true, string.Join(" | ", evilForEvidence?.Evidence.Select(e => e.Label) ?? []));
+    if (File.Exists(cleanSample))
+    {
+        var rCache1 = await Run(new ScanRequest
+        {
+            Mode = ScanMode.Custom,
+            CustomPaths = [root],
+            ModelId = "speedy",
+            Strength = InferenceStrength.Balanced,
+            Threshold = 0.90,
+            EnableEntropy = true,
+            EnableOverlay = true,
+            EnableArchive = true,
+            ShowClean = false,
+            EnableCache = true
+        });
+        var rCache2 = await Run(new ScanRequest
+        {
+            Mode = ScanMode.Custom,
+            CustomPaths = [root],
+            ModelId = "speedy",
+            Strength = InferenceStrength.Balanced,
+            Threshold = 0.90,
+            EnableEntropy = true,
+            EnableOverlay = true,
+            EnableArchive = true,
+            ShowClean = false,
+            EnableCache = true
+        });
+        Check("增量缓存跳过未变化的干净 PE", rCache2.Summary.CacheHits >= 1, $"run1 cache={rCache1.Summary.CacheHits} run2 cache={rCache2.Summary.CacheHits} scanned={rCache2.Summary.FilesScanned}");
+    }
+    else
+    {
+        Console.WriteLine("[SKIP] 增量缓存测试：未找到 7z.exe");
+    }
     Check("目录扫描包含压缩包解包", r2.Summary.Archives >= 1, $"archives={r2.Summary.Archives}");
     Check("目录扫描覆盖包内 PE", r2.Summary.FilesScanned >= 7, $"scanned={r2.Summary.FilesScanned}");
     Check("evil.jpg 标记可疑（内嵌 PE）", r2.Findings.Any(f => f.FileName == "evil.jpg" && f.Verdict == "suspicious" && f.Tags.Any(t => t.Contains("内嵌 PE"))));

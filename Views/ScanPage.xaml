@@ -568,6 +568,53 @@
                                        IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
+                            <!-- 误报反馈：只在本机生成报告，不自动上传 -->
+                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                        Visibility="{x:Bind ViewModel.SelectedFinding.FeedbackVisibility, Mode=OneWay}">
+                                <Button Style="{StaticResource GhostButton}" Click="FeedbackSelectedButton_Click"
+                                        ToolTipService.ToolTip="生成包含模型分、检测依据与沙箱结果的本地误报报告">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE7BA;" FontSize="13" />
+                                        <TextBlock Text="误报反馈" FontSize="12" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="只在本机生成反馈报告，不会自动上传" Style="{StaticResource HintText}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+
+                            <!-- 检测依据 -->
+                            <Border Visibility="{x:Bind ViewModel.SelectedFinding.EvidenceVisibility, Mode=OneWay}"
+                                    CornerRadius="8" Padding="10,8"
+                                    Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                                <StackPanel Spacing="5">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <FontIcon Glyph="&#xE9D9;" FontSize="12" VerticalAlignment="Center"
+                                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <TextBlock Text="检测依据" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{x:Bind ViewModel.SelectedFinding.Evidence, Mode=OneWay}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="models:EvidenceItem">
+                                                    <StackPanel Spacing="2" Margin="0,0,0,5">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <TextBlock Text="{x:Bind Label}" FontSize="11" FontWeight="SemiBold"
+                                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                            <TextBlock Text="{x:Bind Value}" FontSize="11" TextWrapping="Wrap"
+                                                                       IsTextSelectionEnabled="True" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="{x:Bind Detail}" Visibility="{x:Bind DetailVisibility}"
+                                                                   FontSize="10.5" TextWrapping="Wrap"
+                                                                   IsTextSelectionEnabled="True"
+                                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
                             <!-- 沙箱复核结果 -->
                             <Border Visibility="{x:Bind ViewModel.SelectedFinding.SandboxVisibility, Mode=OneWay}"
                                     CornerRadius="8" Padding="10,8"

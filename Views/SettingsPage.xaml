@@ -169,6 +169,10 @@
                                   OffContent="已关闭：不做高危 API 字符串检测，也不做沙箱行为复核"
                                   IsOn="{x:Bind ViewModel.SandboxCheckEnabled, Mode=TwoWay}" />
 
+                    <ToggleSwitch Header="增量扫描缓存（跳过未变化的干净文件）"
+                                  OnContent="已开启：同模型 / 阈值 / 策略下，未变化的干净文件直接跳过重复推理"
+                                  OffContent="已关闭：每次扫描都重新读取并推理"
+                                  IsOn="{x:Bind ViewModel.IncrementalScanEnabled, Mode=TwoWay}" />
                     <TextBlock Text="压缩包扫描、数据叠加扫描与沙箱检测属于重型深度检测，只有“均衡”或“深度”推理强度才会实际执行；轻量强度只做 PE 模型推理 + 基础校验。沙箱只运行 PE 可执行文件（低完整性令牌 + Job Object 隔离，观察窗口约 6 秒后强制结束进程树），图片 / PDF / Office 文档与 DLL 只做静态 API 字符串复核。设置保存后立即对下一次扫描生效。"
                                FontSize="11"
                                TextWrapping="Wrap"
@@ -482,7 +486,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.2.5 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.3.0 公测版（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

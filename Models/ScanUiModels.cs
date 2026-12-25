@@ -5,6 +5,22 @@ using WindGird.UI.Services.Engine;
 
 namespace WindGird.UI.Models;
 
+/// <summary>检测依据里的单行（模型分、熵值、签名、叠加数据等）。</summary>
+public sealed class EvidenceItem
+{
+    public EvidenceItem(string label, string value, string detail)
+    {
+        Label = label;
+        Value = value;
+        Detail = detail;
+    }
+
+    public string Label { get; }
+    public string Value { get; }
+    public string Detail { get; }
+    public Visibility DetailVisibility => string.IsNullOrWhiteSpace(Detail) ? Visibility.Collapsed : Visibility.Visible;
+}
+
 /// <summary>扫描结果列表里的一行（包装引擎的 ScanFinding，支持隔离/信任后的状态刷新）。</summary>
 public sealed partial class FindingItem : ObservableObject
 {
@@ -14,7 +30,15 @@ public sealed partial class FindingItem : ObservableObject
     {
         Source = source;
         isQuarantined = source.AutoQuarantined;
+        Evidence = source.Evidence.Select(e => new EvidenceItem(e.Label, e.Value, e.Detail)).ToList();
     }
+
+    public IReadOnlyList<EvidenceItem> Evidence { get; }
+    public Visibility EvidenceVisibility => Evidence.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility FeedbackVisibility =>
+        !string.IsNullOrEmpty(Source.Sha256) && Source.Verdict is "malicious" or "suspicious"
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(VerdictText))]

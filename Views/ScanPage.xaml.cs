@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using WindGird.UI.Services;
 using WindGird.UI.Services.Security;
 using WindGird.UI.ViewModels;
 
@@ -319,6 +320,79 @@ public sealed partial class ScanPage : Page
         }
     }
 
+    /// <summary>生成误报反馈报告（只写本机 JSON，不自动上传）。</summary>
+    private async void FeedbackSelectedButton_Click(object sender, RoutedEventArgs e)
+    {
+        var item = ViewModel.SelectedFinding;
+        if (item is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var report = FalsePositiveReport.Write(item.Source, item.IsQuarantined);
+            var content = new StackPanel { Spacing = 8 };
+
+            var intro = new TextBlock
+            {
+                Text = "报告只保存在本机，不会自动上传。可以把 JSON 文件发到 GitHub / Gitee Issue，或直接发给开发者。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12.5
+            };
+            content.Children.Add(intro);
+
+            content.Children.Add(new TextBlock
+            {
+                Text = report.Path,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true
+            });
+
+            var summaryBlock = new TextBlock
+            {
+                Text = report.Summary,
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true
+            };
+            content.Children.Add(new ScrollViewer
+            {
+                MaxHeight = 190,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = summaryBlock
+            });
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "已生成误报反馈报告",
+                Content = content,
+                PrimaryButtonText = "打开所在文件夹",
+                SecondaryButtonText = "复制摘要",
+                CloseButtonText = "关闭",
+                DefaultButton = ContentDialogButton.Primary
+            };
+
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Primary)
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{report.Path}\"") { UseShellExecute = true });
+            }
+            else if (result == ContentDialogResult.Secondary)
+            {
+                var package = new DataPackage();
+                package.SetText(report.Summary);
+                Clipboard.SetContent(package);
+            }
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ReportError($"生成误报反馈报告失败：{ex.Message}");
+        }
+    }
     /// <summary>隔离属于不可逆操作：先过安全桌面人机验证。</summary>
     private async void QuarantineSelectedButton_Click(object sender, RoutedEventArgs e)
     {

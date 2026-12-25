@@ -571,6 +571,7 @@ public sealed partial class ScanViewModel : ObservableObject
             EnableEntropy = c.EntropyCheckEnabled,
             EnableArchive = c.ArchiveScanEnabled && strength.AllowDepthChecks,
             EnableSandbox = c.SandboxCheckEnabled && strength.AllowDepthChecks,
+            EnableCache = c.IncrementalScanEnabled,
             SandboxTimeoutMs = Math.Max(2, c.SandboxTimeoutSeconds) * 1000,
             ShowClean = allFiles
         };
@@ -852,6 +853,7 @@ public sealed partial class ScanViewModel : ObservableObject
         if (s.Archives > 0) extras.Add($"解包 {s.Archives} 个压缩包");
         if (s.OverlayHits > 0) extras.Add($"叠加 {s.OverlayHits} 项");
         if (s.MacroHits > 0) extras.Add($"宏文档 {s.MacroHits} 个");
+        if (s.CacheHits > 0) extras.Add($"增量跳过 {s.CacheHits}");
         if (s.SandboxRuns > 0)
         {
             extras.Add($"沙箱复核 {s.SandboxRuns} 次" +
