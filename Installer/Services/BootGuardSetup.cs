@@ -147,31 +147,32 @@ internal static class BootGuardSetup
                 newGuid = m.Value.ToLowerInvariant();
             }
 
-            var setPath = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", newGuid, "path", @"\EFI\WindGird\WindGirdBoot.efi" }, 12_000);
+            var guid = newGuid ?? throw new InvalidOperationException("未能生成启动项 GUID。");
+            var setPath = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", guid, "path", @"\EFI\WindGird\WindGirdBoot.efi" }, 12_000);
             if (!setPath.Ok) throw new InvalidOperationException("设置自定义引导路径失败：" + setPath.Combined);
-            DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", newGuid, "description", Description }, 10_000);
+            DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", guid, "description", Description }, 10_000);
 
-            var addFirst = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", "{fwbootmgr}", "displayorder", newGuid, "/addfirst" }, 12_000);
+            var addFirst = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", "{fwbootmgr}", "displayorder", guid, "/addfirst" }, 12_000);
             if (!addFirst.Ok)
             {
-                var alt = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/displayorder", newGuid, "/addfirst" }, 12_000);
+                var alt = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/displayorder", guid, "/addfirst" }, 12_000);
                 if (!alt.Ok) throw new InvalidOperationException("无法把 WindGird Boot Guard 设为第一启动项：" + addFirst.Combined + " / " + alt.Combined);
             }
             var verify = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/enum", "firmware" }, 10_000);
             if (!verify.Ok || !verify.StdOut.Contains(Description, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("启动项写入后校验失败：未在固件启动项中找到 " + Description);
 
-            SaveGuid(newGuid);
+            SaveGuid(guid);
             report("WindGird Boot Guard 已写入 ESP 并设为第一启动项（原 Windows Boot Manager 保留作回退）。", 0.918);
         }
         catch
         {
             try
             {
-                if (newGuid != null)
+                if (newGuid is string rollbackGuid)
                 {
-                    DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", "{fwbootmgr}", "displayorder", newGuid, "/remove" }, 8_000);
-                    DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/delete", newGuid, "/f" }, 8_000);
+                    DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", "{fwbootmgr}", "displayorder", rollbackGuid, "/remove" }, 8_000);
+                    DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/delete", rollbackGuid, "/f" }, 8_000);
                 }
                 if (wroteFiles)
                 {
@@ -194,18 +195,19 @@ internal static class BootGuardSetup
         var guid = LoadGuid();
         try
         {
-            if (!string.IsNullOrWhiteSpace(guid))
+            if (guid is string g && !string.IsNullOrWhiteSpace(g))
             {
-                var rm = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", "{fwbootmgr}", "displayorder", guid, "/remove" }, 10_000);
-                var del = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/delete", guid, "/f" }, 10_000);
+                DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/set", "{fwbootmgr}", "displayorder", g, "/remove" }, 10_000);
+                var del = DevProcess.Run(DevEdition.SystemExe("bcdedit.exe"), new[] { "/delete", g, "/f" }, 10_000);
                 if (!del.Ok && !del.Combined.Contains("cannot be found", StringComparison.OrdinalIgnoreCase) && !del.Combined.Contains("找不到", StringComparison.OrdinalIgnoreCase))
                     warnings.Add("移除 WindGird Boot Guard 启动项失败：" + del.Combined);
             }
             var drive = MountEsp();
             if (drive.HasValue)
             {
-                try { DeleteEfiFiles(drive); }
-                finally { DismountEsp(drive); }
+                var d = drive.Value;
+                try { DeleteEfiFiles(d); }
+                finally { DismountEsp(d); }
             }
             else
             {
