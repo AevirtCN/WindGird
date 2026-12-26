@@ -41,7 +41,16 @@ jobs:
           foreach ($name in $models.Keys) {
             $p = Join-Path $dir $name
             Write-Host "Downloading $name ..."
-            Invoke-WebRequest -Uri $models[$name] -OutFile $p -MaximumRedirection 10 -UseBasicParsing
+            $ok = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              if (Test-Path $p) { Remove-Item $p -Force }
+              & curl.exe -fL --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 300 `
+                -o $p $models[$name]
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $p) -and (Get-Item $p).Length -ge 1MB) { $ok = $true; break }
+              Write-Host "  attempt $attempt failed (exit $LASTEXITCODE), retrying..."
+              Start-Sleep -Seconds (3 * $attempt)
+            }
+            if (-not $ok) { throw "Model download failed after retries: $name" }
             $size = (Get-Item $p).Length
             Write-Host ("  {0:N0} bytes" -f $size)
             if ($size -lt 1MB) { throw "Model too small: $name ($size bytes)" }
