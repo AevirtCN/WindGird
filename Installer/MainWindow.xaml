@@ -128,20 +128,24 @@
                 <StackPanel Spacing="8">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE7BA;" FontSize="17" Foreground="#C5221F" VerticalAlignment="Center" />
-                        <TextBlock Text="警告：WindGird For Development 将开启 Windows 测试签名模式（testsigning）"
+                        <TextBlock Text="警告：WindGird For Development 将开启测试签名并写入自定义 UEFI 引导"
                                    FontSize="14.5" FontWeight="SemiBold" Foreground="#B3261E"
                                    TextWrapping="Wrap" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <TextBlock FontSize="12.5" TextWrapping="Wrap" Foreground="#B3261E" LineHeight="20"
-                               Text="本版本包含未由 Microsoft 签名的内核驱动（WindGirdKernel.sys）。安装程序会自动执行 bcdedit /set testsigning on 并导入测试签名证书。测试模式开启时，部分游戏和程序将无法正常运行（例如使用 Vanguard、Easy Anti-Cheat、BattlEye 等反作弊的游戏，以及依赖驱动签名/内存完整性的安全软件），桌面右下角还会显示“测试模式”水印。请确认后进行安装操作！" />
+                               Text="本版本会安装未由 Microsoft 签名的内核驱动（WindGirdKernel.sys）、执行 bcdedit /set testsigning on，并把自定义引导项 WindGird Boot Guard 写入 EFI 系统分区、设为第一启动项（保留原 Windows Boot Manager 兜底）。
+
+严禁在安装、更新、卸载或恢复启动项过程中断电、强制关机、拔电源/拔电池或强制重启！中途断电可能损坏 ESP 或 UEFI 启动项，导致系统无法启动，只能用 Windows 安装 U 盘或 PE 修复。
+
+测试模式开启时，Vanguard、Easy Anti-Cheat、BattlEye 等反作弊游戏及依赖驱动签名/内存完整性的安全软件可能无法运行；BitLocker 用户必须先备份恢复密钥。请确认后再勾选下方复选框。" />
 
                     <TextBlock x:Name="DevEnvText" FontSize="11.5" TextWrapping="Wrap" Foreground="#8C1D18"
                                Text="正在检测系统环境（安全启动 / BitLocker / 内存完整性 / testsigning）…" />
 
                     <CheckBox x:Name="DevConfirmCheck" Margin="0,2,0,0" Checked="DevConfirm_Changed"
                               Unchecked="DevConfirm_Changed" Foreground="#B3261E" FontWeight="SemiBold"
-                              Content="我已知晓上述风险，确认继续安装 WindGird For Development" />
+                              Content="我已知晓测试模式、自定义引导及断电/无法启动风险，确认继续安装" />
                 </StackPanel>
             </Border>
 

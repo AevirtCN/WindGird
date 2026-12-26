@@ -222,7 +222,8 @@ internal static class Cli
                 if (!options.DevRiskAccepted)
                 {
                     Say("拒绝安装：这是 WindGird For Development（内核驱动 + 测试签名）安装包。");
-                    Say("开启测试签名模式后，部分游戏与反作弊程序可能无法正常运行。");
+                    Say("将开启测试签名并写入自定义 UEFI 引导项；安装过程中严禁断电或强制关机。");
+                    Say("开启测试模式后，部分游戏与反作弊程序可能无法正常运行。");
                     Say("如确认继续，请在命令行显式追加 --accept-dev-risk（并确保已阅读 docs/WINDGIRD_FOR_DEVELOPMENT.md）。");
                     return 4;
                 }

@@ -34,6 +34,7 @@ $payloadApp = Join-Path $dist 'payload-app'
 $payloadDir = Join-Path $dist 'payload'
 $installerOut = Join-Path $dist 'installer'
 $archive = Join-Path $dist 'setup-payload.7z'
+$bootEfi = Join-Path $root 'Boot\target\x86_64-unknown-uefi\release\WindGirdBoot.efi'
 $dotnet = 'C:\Program Files\dotnet\dotnet.exe'
 $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
 
@@ -44,6 +45,16 @@ if (-not (Test-Path $dotnet)) { throw "找不到 dotnet：$dotnet" }
 if (-not (Test-Path $sevenZip)) { throw "找不到 7-Zip：$sevenZip" }
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+# ---------------------------------------------------------------- 0. 引导器
+Step '0/7 构建 WindGird Boot Guard（UEFI x64）'
+if (-not (Test-Path $bootEfi)) {
+    $cargo = Get-Command cargo -ErrorAction SilentlyContinue
+    if (-not $cargo) { throw '缺少 cargo（Rust），无法构建 WindGirdBoot.efi；请安装 Rust 或先手动构建 Boot。' }
+    & $cargo build --release --target x86_64-unknown-uefi --manifest-path (Join-Path $root 'Boot\Cargo.toml')
+    if ($LASTEXITCODE -ne 0) { throw 'WindGirdBoot.efi 构建失败' }
+}
+if (-not (Test-Path $bootEfi)) { throw "缺少 $bootEfi" }
 
 # ---------------------------------------------------------------- 0. 资源
 Step '0/7 准备安装器资源'
@@ -122,12 +133,14 @@ New-Item -ItemType Directory -Force -Path (Join-Path $payloadDir 'app') | Out-Nu
 New-Item -ItemType Directory -Force -Path (Join-Path $payloadDir 'cert') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $payloadDir 'driver') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $payloadDir 'installer') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $payloadDir 'boot') | Out-Null
 
 Copy-Item (Join-Path $payloadApp '*') (Join-Path $payloadDir 'app') -Recurse -Force
 Copy-Item $appCer (Join-Path $payloadDir 'cert\WindGird.cer') -Force
 Copy-Item $devCer (Join-Path $payloadDir 'cert\WindGirdDev.cer') -Force
 Copy-Item $sys (Join-Path $payloadDir 'driver\WindGirdKernel.sys') -Force
 Copy-Item (Join-Path $installerOut '*') (Join-Path $payloadDir 'installer') -Recurse -Force -Exclude 'config.txt'
+Copy-Item $bootEfi (Join-Path $payloadDir 'boot\WindGirdBoot.efi') -Force
 @(
     'edition=development'
     'name=WindGird For Development'

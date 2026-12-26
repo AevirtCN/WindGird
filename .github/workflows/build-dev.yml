@@ -64,6 +64,15 @@ jobs:
             }
           }
 
+      - name: Build WindGird Boot Guard (UEFI x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup target add x86_64-unknown-uefi
+          cargo build --release --target x86_64-unknown-uefi --manifest-path Boot/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Boot Guard build failed' }
+          if (-not (Test-Path 'Boot/target/x86_64-unknown-uefi/release/WindGirdBoot.efi')) { throw 'WindGirdBoot.efi missing' }
+
       - name: Generate dev test-signing cert
         shell: pwsh
         run: |
@@ -118,11 +127,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $stage = (Join-Path $PWD 'dist-dev\ci-stage')
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path "$stage\app","$stage\cert","$stage\driver" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage\app","$stage\cert","$stage\driver","$stage\boot" | Out-Null
           Copy-Item 'dist-dev\payload-app\*' "$stage\app" -Recurse -Force
           Copy-Item 'signing\WindGird.cer' "$stage\cert\WindGird.cer" -Force
           Copy-Item 'signing\dev\WindGirdDev.cer' "$stage\cert\WindGirdDev.cer" -Force
           Copy-Item $env:DRIVER_PATH "$stage\driver\WindGirdKernel.sys" -Force
+          Copy-Item 'Boot\target\x86_64-unknown-uefi\release\WindGirdBoot.efi' "$stage\boot\WindGirdBoot.efi" -Force
           "edition=development`r`nname=WindGird For Development`r`n" | Set-Content "$stage\dev-edition.txt" -Encoding ascii
 
           $setup = (Resolve-Path 'dist-dev\installer\WindGirdSetup.exe').Path

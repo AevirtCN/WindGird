@@ -10,6 +10,7 @@ target_sha256=<可选：目标 PE 的 SHA-256；填写后不匹配会尝试 fall
 fallback=\EFI\Microsoft\Boot\bootmgfw.efi.orig
 fallback_sha256=<可选：fallback 的 SHA-256>
 timeout_ms=1200
+hash_policy=warn   # warn（默认，Windows 更新换了 bootmgfw 仍启动并记录）或 enforce（不匹配则回退）
 ```
 
 ## 构建
@@ -29,7 +30,8 @@ cargo build --release --target x86_64-unknown-uefi --manifest-path Boot/Cargo.to
 - 全部失败时等待 8 秒返回固件，不进入死循环；
 - 测试用 `EfiTarget` 仅用于验证 QEMU 链式启动，不随安装包发布。
 
-## 尚未集成
+## 集成
 
-- For Development 安装器的独立启动项创建、ESP 写入、红色断电警告与卸载恢复尚未接入；
-- 当前 QEMU 测试使用 vvfat ESP + OVMF，已验证哈希通过与哈希不匹配回退两条路径。
+- For Development 安装器会写入 `\EFI\WindGird\WindGirdBoot.efi` 与 `boot.cfg`，创建独立启动项 `WindGird Boot Guard` 并设为第一启动项，不覆盖原 Windows Boot Manager。
+- 安装过程中严禁断电或强制关机；卸载时会删除独立启动项与 `\EFI\WindGird`。
+- QEMU/OVMF 验证覆盖哈希匹配与哈希不匹配回退路径。

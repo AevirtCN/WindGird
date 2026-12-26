@@ -24,6 +24,7 @@ struct Config {
     target_sha256: String,
     fallback: String,
     fallback_sha256: String,
+    hash_policy: String,
     timeout_ms: u32,
 }
 
@@ -34,6 +35,7 @@ impl Default for Config {
             target_sha256: String::new(),
             fallback: String::from("\\EFI\\Microsoft\\Boot\\bootmgfw.efi.orig"),
             fallback_sha256: String::new(),
+            hash_policy: String::from("warn"),
             timeout_ms: 1200,
         }
     }
@@ -84,6 +86,7 @@ fn parse_cfg(text: &str) -> Config {
                 "target_sha256" => cfg.target_sha256 = v.to_ascii_lowercase(),
                 "fallback" if v.starts_with('\\') => cfg.fallback = v.into(),
                 "fallback_sha256" => cfg.fallback_sha256 = v.to_ascii_lowercase(),
+                "hash_policy" => cfg.hash_policy = v.to_ascii_lowercase(),
                 "timeout_ms" => cfg.timeout_ms = v.parse().unwrap_or(cfg.timeout_ms).min(10000),
                 _ => {}
             }
@@ -111,7 +114,7 @@ fn looks_like_pe(data: &[u8]) -> bool {
     data.len() >= 0x40 && &data[0..2] == b"MZ"
 }
 
-fn try_load(device: Handle, path: &str, expected: &str, label: &str) -> Option<Handle> {
+fn try_load(device: Handle, path: &str, expected: &str, policy: &str, label: &str) -> Option<Handle> {
     println!("WindGird Boot: checking {} -> {}", label, path);
     let data = match read_file(device, path, MAX_IMAGE) {
         Ok(d) => d,
@@ -128,10 +131,15 @@ fn try_load(device: Handle, path: &str, expected: &str, label: &str) -> Option<H
     println!("  size={} sha256={}", data.len(), actual);
     if !expected.is_empty() {
         if actual != expected {
-            println!("  [FAIL] checksum mismatch, expected {}", expected);
-            return None;
+            if policy == "enforce" {
+                println!("  [FAIL] checksum mismatch (enforce), expected {}", expected);
+                return None;
+            }
+            println!("  [WARN] checksum changed since install (warn mode), expected {}", expected);
+            println!("  [WARN] target will still be launched so Windows updates are not blocked");
+        } else {
+            println!("  [OK] SHA-256 verified");
         }
-        println!("  [OK] SHA-256 verified");
     } else {
         println!("  [WARN] no pin configured; digest recorded");
     }
@@ -181,10 +189,11 @@ fn main() -> Status {
     };
 
     write_log(device, "boot start");
-    let mut handle = try_load(device, &cfg.target, &cfg.target_sha256, "primary");
+    let mut handle = try_load(device, &cfg.target, &cfg.target_sha256, &cfg.hash_policy, "primary");
     if handle.is_none() {
         println!("primary failed, trying fallback");
-        handle = try_load(device, &cfg.fallback, &cfg.fallback_sha256, "fallback");
+        let _ = cfg.fallback_sha256.as_str();
+        handle = try_load(device, &cfg.fallback, &cfg.fallback_sha256, &cfg.hash_policy, "fallback");
     }
     let Some(handle) = handle else {
         println!("FATAL: no bootable target. Returning to firmware in 8s.");

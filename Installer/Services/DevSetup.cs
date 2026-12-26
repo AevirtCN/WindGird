@@ -16,7 +16,7 @@ internal sealed record DevCleanupResult(
     string? Note);
 
 /// <summary>
-/// 开发版安装的核心：导入测试签名证书 → 铺驱动 → 创建内核服务 → bcdedit /set testsigning on。
+/// 开发版安装的核心：导入测试签名证书 → 铺驱动 → 创建内核服务 → bcdedit /set testsigning on → 写入 WindGird Boot Guard。
 /// 每一步都记录到 <see cref="DevInstallState"/>，任何一步失败都会按相反顺序回滚，
 /// 避免出现“testsigning 开了但驱动没装上”的半残状态。
 /// </summary>
@@ -294,6 +294,17 @@ internal static class DevSetup
                 }
             }
 
+            // 7) 自定义 UEFI 引导器：写入 ESP + 创建独立启动项（不覆盖原版 bootmgfw）
+            try
+            {
+                BootGuardSetup.Install(stageDir, report, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                Rollback("自定义引导器安装失败：" + ex.Message);
+                throw;
+            }
+
             state.Save();
 
             var rebootRequired = !startedNow;
@@ -335,12 +346,15 @@ internal static class DevSetup
         var driverRefCer = Path.Combine(targetDir, "Driver", DevEdition.DevCertFileName);
         var hasDevDir = Directory.Exists(Path.Combine(targetDir, "Driver")) ||
                         File.Exists(Path.Combine(targetDir, "Driver", DevEdition.DriverFileName));
-        if (state is null && !hasDevDir)
+        if (state is null && !hasDevDir && !File.Exists(BootGuardSetup.StateFile))
         {
             return new DevCleanupResult(false, false, false, null);
         }
 
         var removedService = false;
+        report("移除 WindGird Boot Guard 启动项与 ESP 文件…", 0.40);
+        BootGuardSetup.Cleanup(warnings);
+
         report("停止并移除内核驱动服务 WindGirdKernel…", 0.42);
         try
         {

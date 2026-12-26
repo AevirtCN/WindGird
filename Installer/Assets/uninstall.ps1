@@ -179,6 +179,38 @@ try {
 $devRestoredTestSigning = $false
 $devNeedsReboot = $false
 if ($isDev) {
+    # 移除 WindGird Boot Guard：删除独立启动项与 ESP 中的 \EFI\WindGird
+    try {
+        $bgState = Join-Path $env:ProgramData 'WindGird\bootguard-state.txt'
+        $bgGuid = $null
+        if (Test-Path -LiteralPath $bgState) {
+            foreach ($line in Get-Content -LiteralPath $bgState -ErrorAction SilentlyContinue) {
+                if ($line -match '^guid=(\{[0-9a-fA-F-]+\})') { $bgGuid = $Matches[1]; break }
+            }
+        }
+        if ($bgGuid) {
+            & bcdedit.exe /set '{fwbootmgr}' displayorder $bgGuid /remove 2>$null | Out-Null
+            & bcdedit.exe /delete $bgGuid /f 2>$null | Out-Null
+        }
+        $espLetter = $null
+        foreach ($c in [char[]]'TUVWXYZ') {
+            $rootPath = ($c + ':') + '\'
+            if (Test-Path -LiteralPath $rootPath) { continue }
+            & mountvol.exe ($c + ':') /S 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath ($rootPath + 'EFI'))) { $espLetter = $c; break }
+        }
+        if ($espLetter) {
+            $bgDir = ($espLetter + ':') + '\EFI\WindGird'
+            if (Test-Path -LiteralPath $bgDir) { Remove-Item -LiteralPath $bgDir -Recurse -Force -ErrorAction SilentlyContinue }
+            & mountvol.exe ($espLetter + ':') /D 2>$null | Out-Null
+        } else {
+            $warnings.Add('未能挂载 ESP 清理 WindGird Boot Guard，请手动删除 \EFI\WindGird。')
+        }
+        if (Test-Path -LiteralPath $bgState) { Remove-Item -LiteralPath $bgState -Force -ErrorAction SilentlyContinue }
+    } catch {
+        $warnings.Add('移除 WindGird Boot Guard 失败：' + $_.Exception.Message)
+    }
+
     try {
         & sc.exe stop $DevServiceName 2>$null | Out-Null
         & sc.exe delete $DevServiceName 2>$null | Out-Null
