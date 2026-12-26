@@ -8,6 +8,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 use uefi::boot::{self, LoadImageSource};
+use uefi::proto::BootPolicy;
+use uefi::proto::device_path::{build, LoadedImageDevicePath};
 use uefi::prelude::*;
 use uefi::Handle;
 use uefi::proto::loaded_image::LoadedImage;
@@ -143,16 +145,45 @@ fn try_load(device: Handle, path: &str, expected: &str, policy: &str, label: &st
     } else {
         println!("  [WARN] no pin configured; digest recorded");
     }
-    match boot::load_image(
-        boot::image_handle(),
-        LoadImageSource::FromBuffer { buffer: &data, file_path: None },
-    ) {
+    // Prefer a full device path (parent volume + target file) so bootmgfw can find BCD.
+    let mut path_buf: Vec<u8> = Vec::new();
+    let dev_loaded = build_device_path(&mut path_buf, path);
+    let result = if let Some(dp) = dev_loaded {
+        boot::load_image(
+            boot::image_handle(),
+            LoadImageSource::FromDevicePath { device_path: dp, boot_policy: BootPolicy::BootSelection },
+        )
+    } else {
+        println!("  [WARN] cannot build device path, falling back to source buffer");
+        boot::load_image(
+            boot::image_handle(),
+            LoadImageSource::FromBuffer { buffer: &data, file_path: None },
+        )
+    };
+    match result {
         Ok(handle) => Some(handle),
         Err(e) => {
             println!("  [FAIL] LoadImage: {:?}", e.status());
             None
         }
     }
+}
+
+
+fn build_device_path<'a>(buf: &'a mut Vec<u8>, target: &str) -> Option<&'a uefi::proto::device_path::DevicePath> {
+    let dp = boot::open_protocol_exclusive::<LoadedImageDevicePath>(boot::image_handle()).ok()?;
+    let nodes: Vec<_> = dp.node_iter().collect();
+    if nodes.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = target.encode_utf16().chain(core::iter::once(0)).collect();
+    let cpath = uefi::CStr16::from_u16_with_nul(&wide).ok()?;
+    let mut builder = build::DevicePathBuilder::with_vec(buf);
+    for node in nodes.iter().take(nodes.len() - 1) {
+        builder = builder.push(node).ok()?;
+    }
+    builder = builder.push(&build::media::FilePath { path_name: cpath }).ok()?;
+    builder.finalize().ok()
 }
 
 #[entry]
