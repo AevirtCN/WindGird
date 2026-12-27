@@ -8,6 +8,11 @@ name: Build & Verify (WindGird For Development)
 
 on:
   workflow_dispatch:
+    inputs:
+      package:
+        description: 'Build runnable single-file dev installer (downloads real ONNX models)'
+        type: boolean
+        default: false
   push:
     branches: [master]
     paths:
@@ -100,6 +105,37 @@ jobs:
           Copy-Item $sys $dest -Force
           "DRIVER_PATH=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Download real ONNX models for package build
+        if: ${{ inputs.package }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $PWD 'training\checkpoints'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $base = 'https://gitee.com/aevirtcn/windgird-model/raw/master'
+          $models = @{
+            'availtr_v3.2_speedy.onnx' = "$base/models/v3.2-ember2024/availtr_v3.2_speedy.onnx"
+            'availtr_v3.2_max.onnx'    = "$base/models/v3.2-ember2024/availtr_v3.2_max.onnx"
+            'availtr_v3.2_turbo.onnx'  = "$base/models/v3.2-ember2024/availtr_v3.2_turbo.onnx"
+            'availtr_v3.2_ultra.onnx'  = "$base/models/v3.2-ember2024/availtr_v3.2_ultra.onnx"
+            'availtr_v3.2.onnx'        = "$base/models/v3.2-ember2024/availtr_v3.2.onnx"
+            'availtr_m1.onnx'          = "$base/models/m1/availtr_m1.onnx"
+          }
+          foreach ($name in $models.Keys) {
+            $p = Join-Path $dir $name
+            Write-Host "Downloading $name ..."
+            $ok = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              if (Test-Path $p) { Remove-Item $p -Force }
+              & curl.exe -fL --retry 4 --retry-all-errors --retry-delay 3 --connect-timeout 20 --max-time 300 -o $p $models[$name]
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $p) -and (Get-Item $p).Length -ge 1MB) { $ok = $true; break }
+              Write-Host "  attempt $attempt failed (exit $LASTEXITCODE), retrying..."
+              Start-Sleep -Seconds (3 * $attempt)
+            }
+            if (-not $ok) { throw "Model download failed after retries: $name" }
+            Write-Host ("  {0:N0} bytes" -f (Get-Item $p).Length)
+          }
+
       - name: Publish main app (CI compile check)
         shell: pwsh
         run: |
@@ -173,6 +209,27 @@ jobs:
 
           # 确保测试没有创建任何安装目录
           if (Test-Path (Join-Path $env:TEMP 'wg-never-install')) { throw 'safety test unexpectedly created install dir!' }
+
+      - name: Build runnable single-file dev installer
+        if: ${{ inputs.package }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          pwsh -NoProfile -File tools\build-dev.ps1 -SkipDriverBuild -SkipAppPublish
+          if ($LASTEXITCODE -ne 0) { throw "build-dev package failed ($LASTEXITCODE)" }
+          $exe = 'dist-dev\single\WindGirdForDevelopmentSetup.exe'
+          if (-not (Test-Path $exe)) { throw 'single-file dev installer missing' }
+          Write-Host ("Package: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
+
+      - name: Upload runnable dev installer
+        if: ${{ inputs.package }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windgird-dev-installer
+          if-no-files-found: error
+          retention-days: 7
+          path: dist-dev/single/WindGirdForDevelopmentSetup.exe
 
       - name: Upload build evidence
         uses: actions/upload-artifact@v4
