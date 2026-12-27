@@ -19,6 +19,7 @@
 #include <ntstrsafe.h>
 #include <wdmsec.h>
 #include "WindGirdKernelIoctl.h"
+#include "WindGirdGptWatchdog.h"
 
 NTSTATUS
 DriverEntry(
@@ -282,6 +283,8 @@ WgUnload(_In_ PDRIVER_OBJECT DriverObject)
 {
     UNREFERENCED_PARAMETER(DriverObject);
 
+    WgGptWatchdogStop();
+
     if (g_NotifyRegistered)
     {
         (VOID)PsSetCreateProcessNotifyRoutineEx(WgProcessNotifyEx, TRUE);
@@ -398,6 +401,8 @@ DriverEntry(
         return status;
     }
     g_ImageNotifyRegistered = TRUE;
+
+    WgGptWatchdogStart();
 
     DbgPrint("WindGirdKernel: ready (capacity=%u events)\n", WG_EVENT_CAPACITY);
     return STATUS_SUCCESS;

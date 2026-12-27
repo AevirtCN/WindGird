@@ -64,9 +64,11 @@
 
   <ItemGroup>
     <ClCompile Include="WindGirdKernel.c" />
+    <ClCompile Include="WindGirdGptWatchdog.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="WindGirdKernelIoctl.h" />
+    <ClInclude Include="WindGirdGptWatchdog.h" />
   </ItemGroup>
 
   <ItemGroup>
