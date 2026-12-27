@@ -17,6 +17,7 @@ on:
     branches: [master]
     paths:
       - 'Driver/**'
+      - 'Boot/**'
       - 'Installer/**'
       - 'Services/Driver/**'
       - 'Services/Realtime/RealtimeGuard.cs'

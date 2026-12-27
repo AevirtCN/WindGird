@@ -3,6 +3,8 @@
 
 extern crate alloc;
 
+mod gpt;
+
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -27,6 +29,7 @@ struct Config {
     fallback: String,
     fallback_sha256: String,
     hash_policy: String,
+    gpt_guard: String,
     timeout_ms: u32,
 }
 
@@ -38,6 +41,7 @@ impl Default for Config {
             fallback: String::from("\\EFI\\Microsoft\\Boot\\bootmgfw.efi.orig"),
             fallback_sha256: String::new(),
             hash_policy: String::from("warn"),
+            gpt_guard: String::from("enforce"),
             timeout_ms: 1200,
         }
     }
@@ -70,6 +74,28 @@ fn read_file(device: Handle, path: &str, cap: usize) -> uefi::Result<Vec<u8>> {
     Ok(out)
 }
 
+
+fn write_file(device: Handle, path: &str, data: &[u8]) -> bool {
+    let Ok(mut fs) = boot::open_protocol_exclusive::<SimpleFileSystem>(device) else { return false; };
+    let Ok(mut root) = fs.open_volume() else { return false; };
+    let wide: Vec<u16> = path.encode_utf16().chain(core::iter::once(0)).collect();
+    let Ok(cpath) = uefi::CStr16::from_u16_with_nul(&wide) else { return false; };
+    let Ok(file) = root.open(cpath, FileMode::CreateReadWrite, FileAttribute::empty()) else { return false; };
+    let Some(mut f) = file.into_regular_file() else { return false; };
+    let mut off = 0usize;
+    while off < data.len() {
+        match f.write(&data[off..]) {
+            Ok(()) => { off = data.len(); }
+            Err(e) => {
+                let (_, n) = e.split();
+                if n == 0 { return false; }
+                off += n;
+            }
+        }
+    }
+    f.flush().is_ok()
+}
+
 fn write_log(device: Handle, line: &str) {
     let _ = line;
 }
@@ -89,6 +115,7 @@ fn parse_cfg(text: &str) -> Config {
                 "fallback" if v.starts_with('\\') => cfg.fallback = v.into(),
                 "fallback_sha256" => cfg.fallback_sha256 = v.to_ascii_lowercase(),
                 "hash_policy" => cfg.hash_policy = v.to_ascii_lowercase(),
+                "gpt_guard" => cfg.gpt_guard = v.to_ascii_lowercase(),
                 "timeout_ms" => cfg.timeout_ms = v.parse().unwrap_or(cfg.timeout_ms).min(10000),
                 _ => {}
             }
@@ -220,6 +247,20 @@ fn main() -> Status {
     };
 
     write_log(device, "boot start");
+    if cfg.gpt_guard != "off" {
+        let gpt_enforce = cfg.gpt_guard == "enforce";
+        match gpt::check_and_repair(device) {
+            Ok(repaired) => { if repaired { println!("GPT guard: disk table repaired before boot"); } }
+            Err(()) => {
+                println!("GPT guard: unrecoverable partition table anomaly");
+                if gpt_enforce {
+                    println!("GPT guard: blocking Windows boot. Quarantine data kept in \\EFI\\WindGird.");
+                    boot::stall(core::time::Duration::from_secs(10));
+                    return Status::DEVICE_ERROR;
+                }
+            }
+        }
+    }
     let mut handle = try_load(device, &cfg.target, &cfg.target_sha256, &cfg.hash_policy, "primary");
     if handle.is_none() {
         println!("primary failed, trying fallback");

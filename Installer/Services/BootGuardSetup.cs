@@ -122,6 +122,7 @@ internal static class BootGuardSetup
                       "target=\\EFI\\Microsoft\\Boot\\bootmgfw.efi\r\n" +
                       "target_sha256=" + hash + "\r\n" +
                       "hash_policy=warn\r\n" +
+                      "gpt_guard=enforce\r\n" +
                       "fallback=\\EFI\\Microsoft\\Boot\\bootmgfw.efi\r\n" +
                       "timeout_ms=1200\r\n";
             File.WriteAllText(Path.Combine(espDir, "boot.cfg"), cfg, new UTF8Encoding(false));
