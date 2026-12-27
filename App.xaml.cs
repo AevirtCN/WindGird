@@ -441,7 +441,18 @@ public partial class App : Application
             {
                 var ransomware = msg.Contains("RANSOMWARE", StringComparison.OrdinalIgnoreCase);
                 var declined = msg.Contains("declined", StringComparison.OrdinalIgnoreCase);
-                Services.AuditLog.Write("txguard", ransomware ? "ransomware-suspected" : declined ? "rollback-declined" : "event", true, msg);
+                var deletionBlocked = msg.Contains("deletion-burst", StringComparison.OrdinalIgnoreCase);
+                Services.AuditLog.Write("txguard",
+                    deletionBlocked ? "deletion-burst-blocked" : ransomware ? "ransomware-suspected" : declined ? "rollback-declined" : "event",
+                    true, msg);
+            };
+            guard.DeletionBlocked = summary =>
+            {
+                var body = summary.RestoredFiles > 0
+                    ? $"检测到 1 秒内删除 {summary.DeletedFiles} 个文件，已自动从备份恢复 {summary.RestoredFiles} 个。"
+                    : $"检测到 1 秒内删除 {summary.DeletedFiles} 个文件，但没有可用备份可恢复。";
+                Services.Wpf.WpfBridge.Toast("已阻止病毒批量删除", body, "danger");
+                TrayLifecycle.SetTooltip($"WindGird Plus · 已阻止删除 {summary.DeletedFiles} 个文件");
             };
             guard.ConfirmRollbackAsync = async summary =>
             {

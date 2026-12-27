@@ -37,6 +37,7 @@ public sealed class FileTransactionGuard : IDisposable
     }
 
     private const int BurstThreshold = 100;
+    private const int DeletionBurstThreshold = 100;
     private const int WindowMs = 1000;
     private const int DebounceMs = 2000;
     private const long MaxBaselineFileBytes = 64L * 1024 * 1024;
@@ -50,6 +51,8 @@ public sealed class FileTransactionGuard : IDisposable
     private readonly object _gate = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly Dictionary<string, DateTime> _recentTouch = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> _recentDelete = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> _selfWrites = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PendingBaseline> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _frozen = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _cts;
@@ -57,7 +60,9 @@ public sealed class FileTransactionGuard : IDisposable
     private string _sessionDir = "";
     private bool _running;
     private bool _prompting;
+    private bool _restoringDeletes;
     private DateTime _lastIncidentUtc = DateTime.MinValue;
+    private DateTime _lastDeletionBurstUtc = DateTime.MinValue;
 
     public FileTransactionGuard(string vaultRoot, IEnumerable<string> protectedRoots)
     {
@@ -73,6 +78,7 @@ public sealed class FileTransactionGuard : IDisposable
     public long BaselineBytes { get; private set; }
     public int RollbackCount { get; private set; }
     public int DismissedCount { get; private set; }
+    public int BlockedDeleteCount { get; private set; }
     public string LastEventText { get; private set; } = "等待文件写入";
 
     /// <summary>返回 true=立即回滚；false=不回滚，保留备份到下次开机前。</summary>
@@ -80,6 +86,10 @@ public sealed class FileTransactionGuard : IDisposable
     public Action<string>? Log { get; set; }
 
     public sealed record IncidentSummary(int ChangedFiles, int EncryptedLike, string SamplePaths, string Reason);
+    public sealed record DeletionSummary(int DeletedFiles, int RestoredFiles, string SamplePaths);
+
+    /// <summary>批量删除被拦截并从基线恢复后触发（UI 可弹提示）。</summary>
+    public Action<DeletionSummary>? DeletionBlocked;
 
     public void Start()
     {
@@ -270,6 +280,15 @@ public sealed class FileTransactionGuard : IDisposable
         {
             if (string.IsNullOrEmpty(path)) return;
             path = Path.GetFullPath(path);
+            // Ignore watcher echoes produced by our own baseline restore.
+            lock (_gate)
+            {
+                if (_selfWrites.TryGetValue(path, out var until))
+                {
+                    if (DateTime.UtcNow < until) return;
+                    _selfWrites.Remove(path);
+                }
+            }
             if (!File.Exists(path) && !Directory.Exists(path) && kind != "renamed-from" && kind != "deleted") return;
             if (kind == "watcher-overflow")
             {
@@ -298,7 +317,11 @@ public sealed class FileTransactionGuard : IDisposable
             // Only real content-changing events count toward the 1s burst window.
             if (kind == "changed" || kind == "created" || kind == "renamed-to" || kind == "deleted" || kind == "renamed-from")
             {
-                lock (_gate) { _recentTouch[path] = DateTime.UtcNow; }
+                lock (_gate)
+                {
+                    _recentTouch[path] = DateTime.UtcNow;
+                    if (kind == "deleted") _recentDelete[path] = DateTime.UtcNow;
+                }
             }
         }
         catch { }
@@ -324,14 +347,30 @@ public sealed class FileTransactionGuard : IDisposable
         var windowStart = now.AddMilliseconds(-WindowMs);
         int burstCount;
         List<string> burstPaths;
+        List<string> deletedPaths;
         lock (_gate)
         {
             foreach (var key in _recentTouch.Where(kv => kv.Value < windowStart).Select(kv => kv.Key).ToList())
                 _recentTouch.Remove(key);
+            foreach (var key in _recentDelete.Where(kv => kv.Value < windowStart).Select(kv => kv.Key).ToList())
+                _recentDelete.Remove(key);
+            foreach (var key in _selfWrites.Where(kv => kv.Value < now).Select(kv => kv.Key).ToList())
+                _selfWrites.Remove(key);
             burstPaths = _recentTouch.Keys
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             burstCount = burstPaths.Count;
+            deletedPaths = _recentDelete.Keys
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        // Mass-deletion shield: 1s 内删除达到阈值时立即从基线自愈，不等 2s 防抖清理。
+        if (deletedPaths.Count >= DeletionBurstThreshold && !_restoringDeletes &&
+            (now - _lastDeletionBurstUtc).TotalSeconds > 2)
+        {
+            await HandleDeletionBurstAsync(deletedPaths, ct).ConfigureAwait(false);
+            return; // snapshot may be stale after restoring; re-evaluate on next tick
         }
 
         if (burstCount >= BurstThreshold && !_prompting && (now - _lastIncidentUtc).TotalSeconds > 5)
@@ -367,10 +406,67 @@ public sealed class FileTransactionGuard : IDisposable
                 }
                 else
                 {
-                    try { if (File.Exists(baseline)) File.Delete(baseline); } catch { }
+                    // Deleted file: keep its baseline in the vault until this boot ends.
+                    // This makes burst deletions recoverable and lets users restore accidental deletes;
+                    // CleanupPreviousBootSessions removes the whole session on next boot.
                 }
             }
             catch { }
+        }
+    }
+
+    private async Task HandleDeletionBurstAsync(List<string> deletedPaths, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return;
+        _restoringDeletes = true;
+        try
+        {
+            var restored = 0;
+            var seen = 0;
+            var restoredPaths = new List<string>();
+            foreach (var path in deletedPaths)
+            {
+                if (ct.IsCancellationRequested) break;
+                var baseline = BaselineFor(path);
+                if (baseline == null) continue;
+                seen++;
+                try
+                {
+                    var parent = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                    lock (_gate) { _selfWrites[path] = DateTime.UtcNow.AddSeconds(4); }
+                    File.Copy(baseline, path, true);
+                    restored++;
+                    restoredPaths.Add(path);
+                }
+                catch { }
+            }
+
+            BlockedDeleteCount += restored;
+            lock (_gate)
+            {
+                var suppressUntil = DateTime.UtcNow.AddSeconds(4);
+                foreach (var p in deletedPaths)
+                {
+                    _recentDelete.Remove(p);
+                    _recentTouch.Remove(p);
+                    _pending.Remove(p);
+                    // Also suppress late deletion watcher events queued for the same burst.
+                    _selfWrites[p] = suppressUntil;
+                }
+            }
+            LastEventText = restored > 0
+                ? $"已阻止批量删除：恢复 {restored}/{deletedPaths.Count} 个文件"
+                : $"检测到批量删除 {deletedPaths.Count} 个文件，但无可恢复基线";
+            Log?.Invoke($"txguard deletion-burst: {deletedPaths.Count} deleted, {seen} with baseline, restored {restored} => BLOCKED");
+            try { DeletionBlocked?.Invoke(new DeletionSummary(deletedPaths.Count, restored, string.Join("; ", deletedPaths.Take(5)))); }
+            catch { }
+            await Task.CompletedTask.ConfigureAwait(false);
+        }
+        finally
+        {
+            _lastDeletionBurstUtc = DateTime.UtcNow;
+            _restoringDeletes = false;
         }
     }
 
