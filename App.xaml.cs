@@ -248,6 +248,7 @@ public partial class App : Application
 
 
         StartRealtimeGuard();
+        StartFileTransactionGuard();
         Services.Browser.BrowserDownloadGuard.Instance.Start();
         ToastCenter.Info("WindGird Plus 已启动", "实时防护、浏览器下载预检与 WPF 液态玻璃提示已就绪。", "clean");
         StartBackgroundUpdateCheck();
@@ -385,6 +386,7 @@ public partial class App : Application
     {
         Services.AuditLog.Write("app", "exit-for-update", true, string.Empty);
         try { RealtimeGuard.Instance.Stop(); } catch { }
+        try { StopFileTransactionGuard(); } catch { }
         try { TrayLifecycle.Dispose(); } catch { }
         Application.Current.Exit();
     }
@@ -413,8 +415,68 @@ public partial class App : Application
             guard.Start();
         }
     }
+
+    private static Services.Security.FileTransactionGuard? _fileTxGuard;
+
+    /// <summary>
+    /// 文件事务看门狗：启动时镜像受保护目录（文档/桌面/图片）到回滚保险库，
+    /// 监测 1 秒内超过 100 个文件被集中改写且带高熵加密特征时，冻结原文件备份并询问是否回滚。
+    /// 用户取消时备份保留在该开机会话目录，下次重启后自动清除。
+    /// </summary>
+    private static void StartFileTransactionGuard()
+    {
+        try
+        {
+            var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+            var roots = new[] { docs, desktop, pictures }
+                .Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p))
+                .ToArray();
+            if (roots.Length == 0) return;
+
+            var vault = Path.Combine(AppSettings.DataDirectory, "RollbackVault");
+            var guard = new Services.Security.FileTransactionGuard(vault, roots);
+            guard.Log = msg =>
+            {
+                var ransomware = msg.Contains("RANSOMWARE", StringComparison.OrdinalIgnoreCase);
+                var declined = msg.Contains("declined", StringComparison.OrdinalIgnoreCase);
+                Services.AuditLog.Write("txguard", ransomware ? "ransomware-suspected" : declined ? "rollback-declined" : "event", true, msg);
+            };
+            guard.ConfirmRollbackAsync = async summary =>
+            {
+                var msg = $"检测到疑似勒索加密行为：{summary.Reason}\n\n" +
+                          $"示例文件：\n{summary.SamplePaths}\n\n" +
+                          "按「确认」立即用备份恢复原文件；按 Esc 或取消则暂不回滚，备份保留到下次重启前。";
+                var result = await Services.Security.SecureDesktopGate.ConfirmAsync(
+                    "WindGird 文件回滚确认", msg).ConfigureAwait(false);
+                var rollback = result == Services.Security.SecureDesktopGate.Result.Confirmed;
+                Services.AuditLog.Write("txguard", "rollback-choice", true,
+                    $"result={result} changed={summary.ChangedFiles} encrypted={summary.EncryptedLike} rollback={rollback}");
+                if (rollback)
+                {
+                    Services.Wpf.WpfBridge.Toast("已回滚被加密文件",
+                        $"已从备份恢复 {summary.EncryptedLike} 个疑似被加密的文件。", "clean");
+                }
+                else
+                {
+                    Services.Wpf.WpfBridge.Toast("已保留原文件备份",
+                        "本次不回滚；备份将在下次重启后自动清除。", "warn");
+                }
+                return rollback;
+            };
+            guard.Start();
+            _fileTxGuard = guard;
+        }
+        catch (Exception ex)
+        {
+            Services.AuditLog.Write("txguard", "start-failed", false, ex.Message);
+        }
+    }
+
+    private static void StopFileTransactionGuard()
+    {
+        _fileTxGuard?.Stop();
+        _fileTxGuard = null;
+    }
 }
-
-
-
-
