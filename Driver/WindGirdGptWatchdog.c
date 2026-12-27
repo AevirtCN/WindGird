@@ -7,7 +7,7 @@
  * 防止“逻辑锁”分区表在下次启动时导致固件无法挂载 ESP。
  */
 
-#include <ntddk.h>
+#include <ntifs.h>
 #include <ntstrsafe.h>
 #include "WindGirdGptWatchdog.h"
 
