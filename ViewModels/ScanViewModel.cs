@@ -27,6 +27,7 @@ public sealed partial class ScanViewModel : ObservableObject
     private readonly ConcurrentQueue<ScanFinding> _pendingFindings = new();
     private ScanProgress? _latestProgress;
     private int _pumpQueued;
+    private int _scanTotalFiles;
 
     public ObservableCollection<FindingItem> Findings { get; } = [];
     public ObservableCollection<LogItem> Logs { get; } = [];
@@ -629,6 +630,8 @@ public sealed partial class ScanViewModel : ObservableObject
         HasFindings = false;
         LogCountText = "0 条";
         ProgressPercent = 0;
+        _scanTotalFiles = 0;
+        FluidCloudService.Update("扫描", "正在准备…", "info", sticky: true);
         IsProgressIndeterminate = true;
         ProgressStage = "正在准备…";
         CurrentFileText = string.Empty;
@@ -677,6 +680,7 @@ public sealed partial class ScanViewModel : ObservableObject
             sw.Stop();
             IsScanning = false;
             HasFinished = true;
+            FluidCloudService.Update("扫描", $"已取消（{ScannedCountText.Replace(" / ", "/")}）", "warning", sticky: false, holdSeconds: 3.5);
             ProgressStage = "扫描已取消";
             SummaryTitle = "扫描已取消";
             SummaryDetail = "已保留取消前的结果。";
@@ -818,13 +822,16 @@ public sealed partial class ScanViewModel : ObservableObject
         ProgressStage = p.Stage;
         if (p.TotalFiles > 0)
         {
+            _scanTotalFiles = p.TotalFiles;
             IsProgressIndeterminate = false;
             ProgressPercent = p.Percent;
             ScannedCountText = $"{p.FilesScanned} / {p.TotalFiles}";
+            FluidCloudService.Update("扫描", $"已完成（{p.FilesScanned}/{p.TotalFiles}）", "info", sticky: true);
         }
         else
         {
             ScannedCountText = p.FilesScanned.ToString();
+            FluidCloudService.Update("扫描", $"已完成（{p.FilesScanned}）", "info", sticky: true);
         }
 
         ThreatCountText = p.Threats.ToString();
@@ -839,6 +846,11 @@ public sealed partial class ScanViewModel : ObservableObject
     {
         IsScanning = false;
         HasFinished = true;
+        var totalFiles = Math.Max(_scanTotalFiles, s.FilesScanned);
+        FluidCloudService.Update("扫描",
+            s.Canceled ? $"已取消（{s.FilesScanned}/{totalFiles}）" : $"已完成（{s.FilesScanned}/{totalFiles}）",
+            s.Canceled ? "warning" : s.Malicious > 0 ? "danger" : "clean",
+            sticky: false, holdSeconds: 4.5);
         IsProgressIndeterminate = false;
         ProgressPercent = s.Canceled ? ProgressPercent : 100;
         ProgressStage = s.Canceled ? "扫描已取消" : "扫描完成";

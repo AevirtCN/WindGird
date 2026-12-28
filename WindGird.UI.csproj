@@ -43,6 +43,7 @@
     <Content Include="Assets\WindGird-256.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\WindGird-64.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\WindGird-32.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Icons\*.svg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

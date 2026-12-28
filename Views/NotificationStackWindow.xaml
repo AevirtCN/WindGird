@@ -1,0 +1,39 @@
+<Window
+    x:Class="WindGird.UI.Views.NotificationStackWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="WindGird 通知">
+    <Grid x:Name="Root" Width="396" Background="Transparent">
+        <Border x:Name="Shell"
+                CornerRadius="24"
+                BorderThickness="1"
+                BorderBrush="#8CFFFFFF">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#99FFFFFF" Offset="0" />
+                    <GradientStop Color="#78FFFFFF" Offset="0.55" />
+                    <GradientStop Color="#66FFFFFF" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Grid>
+                <!-- 液态玻璃高光：顶部细亮边 + 左上柔光 -->
+                <Border CornerRadius="24" IsHitTestVisible="False">
+                    <Border.Background>
+                        <RadialGradientBrush Center="0.12,0.02" GradientOrigin="0.12,0.02" RadiusX="0.9" RadiusY="0.7">
+                            <GradientStop Color="#55FFFFFF" Offset="0" />
+                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                        </RadialGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Canvas x:Name="GroupCanvas"
+                        Width="372"
+                        Margin="12"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -70,53 +70,42 @@ public static class WpfBridge
 
     public static void Toast(string title, string body, string kind = "info", string? actionText = null, Action? action = null,
         string? secondaryText = null, Action? secondaryAction = null, double autoDismissSeconds = 6.5,
-        Action? closedWithoutChoice = null)
+        Action? closedWithoutChoice = null, NotificationCategory? category = null)
     {
         try
         {
-            // V1.2.2：弹窗改用 WinUI 3 合成器窗口，系统 Acrylic 才能真正模糊桌面；
-            // WPF 的 AllowsTransparency 分层窗口无法与 DWM Acrylic 叠加，之前因此完全不透明。
             var dispatcher = App.MainWindow?.DispatcherQueue;
             if (dispatcher is null)
             {
                 return;
             }
 
-            dispatcher.TryEnqueue(() =>
+            void EnqueueOnUi()
             {
                 try
                 {
-                    int slot;
-                    lock (ToastGate)
+                    NotificationCenter.Show(new NotificationRequest
                     {
-                        var cutoff = DateTime.UtcNow.AddSeconds(-7);
-                        ToastTimes.RemoveAll(t => t < cutoff);
-                        slot = ToastTimes.Count;
-                        ToastTimes.Add(DateTime.UtcNow);
-                    }
-
-                    Views.ToastWindow? window = null;
-                    window = new Views.ToastWindow(
-                        title ?? "", body ?? "", kind ?? "info", actionText, action, slot,
-                        w =>
-                        {
-                            lock (ActiveToasts)
-                            {
-                                ActiveToasts.Remove(w);
-                            }
-                        },
-                        secondaryText, secondaryAction, autoDismissSeconds, closedWithoutChoice);
-                    lock (ActiveToasts)
-                    {
-                        ActiveToasts.Add(window);
-                    }
-                    window.ShowToast();
+                        Title = title ?? "",
+                        Body = body ?? "",
+                        Kind = NotificationCenter.ParseKind(kind),
+                        Category = category,
+                        ActionText = actionText,
+                        Action = action,
+                        SecondaryText = secondaryText,
+                        SecondaryAction = secondaryAction,
+                        AutoDismissSeconds = autoDismissSeconds,
+                        ClosedWithoutChoice = closedWithoutChoice,
+                    });
                 }
                 catch
                 {
-                    // 弹窗失败不影响主业务
+                    // 通知失败不影响主业务
                 }
-            });
+            }
+
+            if (dispatcher.HasThreadAccess) EnqueueOnUi();
+            else dispatcher.TryEnqueue(EnqueueOnUi);
         }
         catch
         {

@@ -496,11 +496,16 @@ public partial class App : Application
             };
             guard.DeletionBlocked = summary =>
             {
-                var body = summary.RestoredFiles > 0
-                    ? $"检测到 1 秒内删除 {summary.DeletedFiles} 个文件，已自动从备份恢复 {summary.RestoredFiles} 个。"
-                    : $"检测到 1 秒内删除 {summary.DeletedFiles} 个文件，但没有可用备份可恢复。";
-                Services.Wpf.WpfBridge.Toast("已阻止病毒批量删除", body, "danger");
-                TrayLifecycle.SetTooltip($"WindGird Plus · 已阻止删除 {summary.DeletedFiles} 个文件");
+                // 标准版没有内核 Minifilter，用户态守护也无法事前阻止删除；
+                // 没有可用备份可恢复时只写审计日志，不再反复弹“已阻止但没有备份”的误导提示。
+                if (summary.RestoredFiles <= 0)
+                {
+                    return;
+                }
+                var body = $"检测到 1 秒内删除 {summary.DeletedFiles} 个文件，已自动从备份恢复 {summary.RestoredFiles} 个。";
+                Services.Wpf.WpfBridge.Toast("已恢复被批量删除的文件", body, "clean",
+                    category: Services.Wpf.NotificationCategory.Block);
+                TrayLifecycle.SetTooltip($"WindGird Plus · 已恢复 {summary.RestoredFiles} 个被删除文件");
             };
             guard.ConfirmRollbackAsync = async summary =>
             {
