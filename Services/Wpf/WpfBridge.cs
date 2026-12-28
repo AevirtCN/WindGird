@@ -68,7 +68,9 @@ public static class WpfBridge
         try { _handoff?.Set(); } catch { }
     }
 
-    public static void Toast(string title, string body, string kind = "info", string? actionText = null, Action? action = null)
+    public static void Toast(string title, string body, string kind = "info", string? actionText = null, Action? action = null,
+        string? secondaryText = null, Action? secondaryAction = null, double autoDismissSeconds = 6.5,
+        Action? closedWithoutChoice = null)
     {
         try
         {
@@ -102,7 +104,8 @@ public static class WpfBridge
                             {
                                 ActiveToasts.Remove(w);
                             }
-                        });
+                        },
+                        secondaryText, secondaryAction, autoDismissSeconds, closedWithoutChoice);
                     lock (ActiveToasts)
                     {
                         ActiveToasts.Add(window);

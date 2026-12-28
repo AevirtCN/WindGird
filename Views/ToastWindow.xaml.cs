@@ -21,7 +21,8 @@ namespace WindGird.UI.Views;
 public sealed partial class ToastWindow : Window
 {
     private const int WidthDip = 404;
-    private const int HeightDip = 132;
+    private const int NormalHeightDip = 132;
+    private const int PromptHeightDip = 168;
     private const int RadiusDip = 12;
     private const int EdgeMarginDip = 12;
     private const int GwlStyle = -16;
@@ -48,7 +49,12 @@ public sealed partial class ToastWindow : Window
 
     private readonly int _slot;
     private readonly Action? _action;
+    private readonly Action? _secondaryAction;
+    private readonly Action? _closedWithoutChoice;
     private readonly Action<ToastWindow>? _closedCallback;
+    private readonly double _autoDismissSeconds;
+    private readonly int _heightDip;
+    private bool _choiceMade;
     private readonly DispatcherQueueTimer _dismissTimer;
     private readonly DispatcherQueueTimer _glowTimer;
     private GlassBackdrop? _glass;
@@ -65,12 +71,23 @@ public sealed partial class ToastWindow : Window
     private int _edgeMarginPx = EdgeMarginDip;
 
     public ToastWindow(string title, string body, string kind, string? actionText, Action? action,
-        int slot, Action<ToastWindow>? closed = null)
+        int slot, Action<ToastWindow>? closed = null, string? secondaryActionText = null,
+        Action? secondaryAction = null, double autoDismissSeconds = 6.5,
+        Action? closedWithoutChoice = null)
     {
         InitializeComponent();
         _slot = slot;
         _action = action;
+        _secondaryAction = secondaryAction;
+        _closedWithoutChoice = closedWithoutChoice;
         _closedCallback = closed;
+        _autoDismissSeconds = autoDismissSeconds > 0 ? autoDismissSeconds : 6.5;
+        _heightDip = secondaryActionText is not null || secondaryAction is not null ? PromptHeightDip : NormalHeightDip;
+        Root.Height = _heightDip;
+        if (_heightDip > NormalHeightDip)
+        {
+            BodyText.MaxHeight = 78;
+        }
 
         Title = "WindGird";
         ConfigureWindow();
@@ -85,6 +102,11 @@ public sealed partial class ToastWindow : Window
             ActionButton.Content = actionText;
             ActionButton.Visibility = Visibility.Visible;
         }
+        if (!string.IsNullOrWhiteSpace(secondaryActionText) && secondaryAction is not null)
+        {
+            SecondaryButton.Content = secondaryActionText;
+            SecondaryButton.Visibility = Visibility.Visible;
+        }
 
         ApplyKind(kind);
 
@@ -98,7 +120,7 @@ public sealed partial class ToastWindow : Window
         };
 
         _dismissTimer = DispatcherQueue.CreateTimer();
-        _dismissTimer.Interval = TimeSpan.FromSeconds(6.5);
+        _dismissTimer.Interval = TimeSpan.FromSeconds(_autoDismissSeconds);
         _dismissTimer.Tick += (_, _) => Dismiss();
 
         _glowTimer = DispatcherQueue.CreateTimer();
@@ -111,6 +133,10 @@ public sealed partial class ToastWindow : Window
             try { _glowTimer.Stop(); } catch { }
             _glass?.Dispose();
             _glass = null;
+            if (!_choiceMade)
+            {
+                try { _closedWithoutChoice?.Invoke(); } catch { }
+            }
             _closedCallback?.Invoke(this);
         };
     }
@@ -135,7 +161,7 @@ public sealed partial class ToastWindow : Window
         }
 
         _widthPx = Math.Max(1, (int)Math.Round(WidthDip * _scale));
-        _heightPx = Math.Max(1, (int)Math.Round(HeightDip * _scale));
+        _heightPx = Math.Max(1, (int)Math.Round(_heightDip * _scale));
         _radiusPx = Math.Max(1, (int)Math.Round(RadiusDip * _scale));
         _edgeMarginPx = Math.Max(0, (int)Math.Round(EdgeMarginDip * _scale));
     }
@@ -386,7 +412,18 @@ public sealed partial class ToastWindow : Window
 
     private void Action_Click(object sender, RoutedEventArgs e)
     {
+        if (_choiceMade) return;
+        _choiceMade = true;
         var action = _action;
+        Dismiss();
+        try { action?.Invoke(); } catch { }
+    }
+
+    private void Secondary_Click(object sender, RoutedEventArgs e)
+    {
+        if (_choiceMade) return;
+        _choiceMade = true;
+        var action = _secondaryAction;
         Dismiss();
         try { action?.Invoke(); } catch { }
     }

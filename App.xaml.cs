@@ -410,6 +410,46 @@ public partial class App : Application
             TrayLifecycle.SetTooltip($"WindGird Plus · 已隔离 {guard.QuarantinedCount} 个");
         };
 
+        guard.KernelDeleteRequested += req =>
+        {
+            var win32 = Services.Driver.NtPathMapper.ToWin32Path(req.NtPath);
+            if (string.IsNullOrWhiteSpace(win32)) win32 = req.NtPath;
+            var procWin32 = Services.Driver.NtPathMapper.ToWin32Path(req.ImagePath);
+            var procName = string.IsNullOrWhiteSpace(procWin32) ? "未知程序" : Path.GetFileName(procWin32);
+            var fileName = Path.GetFileName(win32);
+            if (string.IsNullOrWhiteSpace(fileName)) fileName = win32;
+
+            var resolved = 0;
+            void Resolve(bool allow)
+            {
+                if (Interlocked.Exchange(ref resolved, 1) != 0) return;
+                var ok = guard.ResolveKernelDelete(req.RequestId, allow);
+                Services.AuditLog.Write("kernel-guard", allow ? "delete-allowed" : "delete-blocked", ok,
+                    $"pid={req.ProcessId} recent={req.RecentCount} target={win32}");
+            }
+
+            var body = $"{procName}（PID {req.ProcessId}）试图删除：{fileName}\n" +
+                       $"最近 1 秒内该程序已尝试删除 {req.RecentCount} 个受保护目录中的文件。\n" +
+                       "是否允许这一次删除？超时将自动阻止。";
+            Services.Wpf.WpfBridge.Toast(
+                "WindGird 实时文件防护",
+                body,
+                "warning",
+                "允许这一次",
+                () => Resolve(true),
+                "阻止删除",
+                () => Resolve(false),
+                15,
+                () => Resolve(false));
+
+            // 兜底：即使界面未能弹出或用户未操作，也在内核 18 秒超时前明确拒绝。
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(17000).ConfigureAwait(false);
+                Resolve(false);
+            });
+        };
+
         if (AppSettings.Current.RealtimeProtection)
         {
             guard.Start();

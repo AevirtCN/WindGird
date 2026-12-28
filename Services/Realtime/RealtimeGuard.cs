@@ -70,6 +70,9 @@ public sealed class RealtimeGuard : IDisposable
 
     public event Action<QuarantineEntry>? MaliciousDetected;
 
+    /// <summary>内核 Minifilter 拦截到可疑删除，等待用户确认后调用 ResolveKernelDelete。</summary>
+    public event Action<KernelDeleteRequest>? KernelDeleteRequested;
+
     public void Start()
     {
         if (IsRunning)
@@ -116,7 +119,9 @@ public sealed class RealtimeGuard : IDisposable
             _kernelMonitor = KernelMonitor.TryStart(OnKernelEvent);
             if (_kernelMonitor is not null)
             {
-                AuditLog.Write("realtime", "kernel-monitor", true, "WindGirdKernel.sys connected");
+                var configured = _kernelMonitor.ConfigureFileGuard(BuildKernelGuardConfig());
+                AuditLog.Write("realtime", "kernel-monitor", true,
+                    configured ? "WindGirdKernel.sys connected, file guard enabled" : "WindGirdKernel.sys connected, file guard unavailable");
             }
         }
         catch
@@ -135,9 +140,71 @@ public sealed class RealtimeGuard : IDisposable
         RaiseState();
     }
 
-    /// <summary>内核驱动回调：只处理带镜像路径的进程创建与镜像加载事件。</summary>
+    private static KernelFileGuardConfig BuildKernelGuardConfig()
+    {
+        var roots = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) is { Length: > 0 } home
+                    ? Path.Combine(home, "Downloads")
+                    : string.Empty
+            }
+            .Where(p => !string.IsNullOrWhiteSpace(p) && Directory.Exists(p))
+            .Select(NtPathMapper.ToNtPathPrefix)
+            .Where(p => p.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(4)
+            .ToArray();
+
+        var cfg = new KernelFileGuardConfig
+        {
+            Enabled = 1,
+            BurstThreshold = 20,
+            WindowMs = 1000,
+            WaitTimeoutMs = 18000,
+            AllowTtlMs = 4000,
+            DenyTtlMs = 3000,
+            AllowedPid = (uint)Environment.ProcessId,
+            RootCount = (uint)roots.Length,
+            Root0 = roots.ElementAtOrDefault(0) ?? string.Empty,
+            Root1 = roots.ElementAtOrDefault(1) ?? string.Empty,
+            Root2 = roots.ElementAtOrDefault(2) ?? string.Empty,
+            Root3 = roots.ElementAtOrDefault(3) ?? string.Empty,
+        };
+        return cfg;
+    }
+
+    /// <summary>回复内核删除确认请求。</summary>
+    public bool ResolveKernelDelete(uint requestId, bool allow) =>
+        _kernelMonitor?.ResolveDeleteRequest(requestId, allow) ?? false;
+
+    /// <summary>内核驱动回调：进程/镜像事件送扫描队列；删除确认事件交给界面。</summary>
     private void OnKernelEvent(KernelEvent evt)
     {
+        if (evt.Type == KernelEvent.DeleteQuery)
+        {
+            try
+            {
+                var handler = KernelDeleteRequested;
+                if (handler is not null)
+                {
+                    handler(new KernelDeleteRequest(evt.Reserved, evt.ProcessId, (int)evt.ParentProcessId, evt.ImagePath));
+                }
+                else
+                {
+                    // 没有界面处理时立刻拒绝，避免内核等待到超时。
+                    _kernelMonitor?.ResolveDeleteRequest(evt.Reserved, false);
+                }
+            }
+            catch
+            {
+                _kernelMonitor?.ResolveDeleteRequest(evt.Reserved, false);
+            }
+            return;
+        }
+
         if (string.IsNullOrEmpty(evt.ImagePath))
         {
             return;
@@ -171,7 +238,18 @@ public sealed class RealtimeGuard : IDisposable
 
         try
         {
-            _kernelMonitor?.Dispose();
+            if (_kernelMonitor is not null)
+            {
+                _kernelMonitor.ConfigureFileGuard(new KernelFileGuardConfig
+                {
+                    Enabled = 0,
+                    Root0 = string.Empty,
+                    Root1 = string.Empty,
+                    Root2 = string.Empty,
+                    Root3 = string.Empty,
+                });
+                _kernelMonitor.Dispose();
+            }
         }
         catch
         {

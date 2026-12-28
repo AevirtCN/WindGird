@@ -56,7 +56,7 @@
       <LanguageStandard>stdcpp17</LanguageStandard>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>Wdmsec.lib;Ntstrsafe.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Wdmsec.lib;Ntstrsafe.lib;FltMgr.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <SubSystem>Native</SubSystem>
     </Link>
@@ -65,10 +65,12 @@
   <ItemGroup>
     <ClCompile Include="WindGirdKernel.c" />
     <ClCompile Include="WindGirdGptWatchdog.c" />
+    <ClCompile Include="WindGirdFileGuard.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="WindGirdKernelIoctl.h" />
     <ClInclude Include="WindGirdGptWatchdog.h" />
+    <ClInclude Include="WindGirdFileGuard.h" />
   </ItemGroup>
 
   <ItemGroup>

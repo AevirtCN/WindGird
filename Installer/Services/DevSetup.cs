@@ -228,18 +228,22 @@ internal static class DevSetup
 
             // 5) 创建内核驱动服务（start= system：重启进入测试签名模式后自动加载）
             report("注册内核驱动服务 WindGirdKernel（系统启动时自动加载）…", 0.895);
+            var serviceKey = @"HKLM\SYSTEM\CurrentControlSet\Services\" + DevEdition.DriverServiceName;
+            var instanceKey = serviceKey + @"\Instances\WindGirdGuard";
             if (DevEnvironmentProbe.ProbeDriverService())
             {
                 DevProcess.Run(DevEdition.SystemExe("sc.exe"), new[] { "delete", DevEdition.DriverServiceName }, 15_000);
+                DevProcess.Run(DevEdition.SystemExe("reg.exe"), new[] { "delete", serviceKey, "/f" }, 15_000);
                 Thread.Sleep(300);
             }
 
+            // Minifilter 服务必须用 filesys 类型（SERVICE_FILE_SYSTEM_DRIVER），由过滤管理器加载。
             var create = DevProcess.Run(
                 DevEdition.SystemExe("sc.exe"),
                 new[]
                 {
                     "create", DevEdition.DriverServiceName,
-                    "type=", "kernel",
+                    "type=", "filesys",
                     "start=", "system",
                     "error=", "normal",
                     "binPath=", DevEdition.DriverInstallPath,
@@ -252,6 +256,27 @@ internal static class DevSetup
             }
 
             serviceCreated = true;
+
+            // 5.1) Minifilter 实例与高度：FltRegisterFilter/FltStartFiltering 需要读取这两项。
+            //      Altitude 385200 为开发版使用的自定义高度，避开常见系统 minifilter 的默认值。
+            report("配置 Minifilter 实例与 Altitude…", 0.897);
+            var regDefault = DevProcess.Run(
+                DevEdition.SystemExe("reg.exe"),
+                new[] { "add", serviceKey, "/v", "DefaultInstance", "/t", "REG_SZ", "/d", "WindGirdGuard", "/f" },
+                15_000);
+            var regAlt = DevProcess.Run(
+                DevEdition.SystemExe("reg.exe"),
+                new[] { "add", instanceKey, "/v", "Altitude", "/t", "REG_SZ", "/d", "385200", "/f" },
+                15_000);
+            var regFlags = DevProcess.Run(
+                DevEdition.SystemExe("reg.exe"),
+                new[] { "add", instanceKey, "/v", "Flags", "/t", "REG_DWORD", "/d", "0", "/f" },
+                15_000);
+            if (!regDefault.Ok || !regAlt.Ok || !regFlags.Ok)
+            {
+                Rollback("配置 Minifilter 实例失败：" +
+                         regDefault.Combined + regAlt.Combined + regFlags.Combined);
+            }
 
             // 6) 开启测试签名（若原本已经开启则不动）
             if (!probe.TestSigningOn)
@@ -361,6 +386,8 @@ internal static class DevSetup
             var stop = DevProcess.Run(DevEdition.SystemExe("sc.exe"), new[] { "stop", DevEdition.DriverServiceName }, 15_000);
             // 1052 = 不接受停止控制；驱动正在运行但为 stop 挂起时等一会
             var del = DevProcess.Run(DevEdition.SystemExe("sc.exe"), new[] { "delete", DevEdition.DriverServiceName }, 15_000);
+            DevProcess.Run(DevEdition.SystemExe("reg.exe"),
+                new[] { "delete", @"HKLM\SYSTEM\CurrentControlSet\Services\" + DevEdition.DriverServiceName, "/f" }, 15_000);
             if (del.Ok)
             {
                 removedService = true;

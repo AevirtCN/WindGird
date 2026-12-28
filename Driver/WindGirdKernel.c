@@ -20,6 +20,7 @@
 #include <wdmsec.h>
 #include "WindGirdKernelIoctl.h"
 #include "WindGirdGptWatchdog.h"
+#include "WindGirdFileGuard.h"
 
 NTSTATUS
 DriverEntry(
@@ -64,12 +65,13 @@ WgResetRing(VOID)
 }
 
 /** 在 <= DISPATCH_LEVEL 上安全地追加一条事件；缓冲区满时丢弃最旧事件并计数。 */
-static VOID
+VOID
 WgPushEvent(
     _In_ ULONG Type,
     _In_ ULONG ProcessId,
     _In_ ULONG ParentProcessId,
-    _In_opt_ PCUNICODE_STRING ImageName)
+    _In_opt_ PCUNICODE_STRING ImageName,
+    _In_ ULONG Reserved)
 {
     KIRQL oldIrql;
     PWG_EVENT evt;
@@ -90,6 +92,7 @@ WgPushEvent(
     evt->Type = Type;
     evt->ProcessId = ProcessId;
     evt->ParentProcessId = ParentProcessId;
+    evt->Reserved = Reserved;
 
     if (ImageName != NULL && ImageName->Buffer != NULL && ImageName->Length > 0)
     {
@@ -124,12 +127,13 @@ WgProcessNotifyEx(
             WG_EVENT_PROCESS_CREATE,
             (ULONG)(ULONG_PTR)ProcessId,
             (ULONG)(ULONG_PTR)CreateInfo->ParentProcessId,
-            CreateInfo->ImageFileName);
+            CreateInfo->ImageFileName,
+            0);
     }
     else
     {
         InterlockedIncrement(&g_ProcessExited);
-        WgPushEvent(WG_EVENT_PROCESS_EXIT, (ULONG)(ULONG_PTR)ProcessId, 0, NULL);
+        WgPushEvent(WG_EVENT_PROCESS_EXIT, (ULONG)(ULONG_PTR)ProcessId, 0, NULL, 0);
     }
 }
 
@@ -146,7 +150,8 @@ WgImageNotify(
         WG_EVENT_IMAGE_LOAD,
         (ULONG)(ULONG_PTR)ProcessId,
         0,
-        FullImageName);
+        FullImageName,
+        0);
 }
 
 static NTSTATUS
@@ -206,6 +211,7 @@ WgDispatchDeviceControl(
             stats->ProcessExited = (ULONG)InterlockedCompareExchange(&g_ProcessExited, 0, 0);
             stats->ImageLoaded = (ULONG)InterlockedCompareExchange(&g_ImageLoaded, 0, 0);
             stats->BufferCapacity = WG_EVENT_CAPACITY;
+            WgFileGuardFillStats(stats);
 
             KeAcquireSpinLock(&g_Lock, &oldIrql);
             stats->PendingEvents = g_Count;
@@ -219,6 +225,16 @@ WgDispatchDeviceControl(
     case IOCTL_WG_CLEAR_EVENTS:
         WgResetRing();
         status = STATUS_SUCCESS;
+        bytesWritten = 0;
+        break;
+
+    case IOCTL_WG_SET_GUARD_CONFIG:
+        status = WgFileGuardSetConfig(buffer, inputLength);
+        bytesWritten = 0;
+        break;
+
+    case IOCTL_WG_RESOLVE_DELETE:
+        status = WgFileGuardResolve(buffer, inputLength);
         bytesWritten = 0;
         break;
 
@@ -279,10 +295,8 @@ WgDispatchDeviceControl(
 }
 
 static VOID
-WgUnload(_In_ PDRIVER_OBJECT DriverObject)
+WgCleanupComponents(VOID)
 {
-    UNREFERENCED_PARAMETER(DriverObject);
-
     WgGptWatchdogStop();
 
     if (g_NotifyRegistered)
@@ -311,6 +325,21 @@ WgUnload(_In_ PDRIVER_OBJECT DriverObject)
         ExFreePoolWithTag(g_EventBuffer, WG_POOL_TAG);
         g_EventBuffer = NULL;
     }
+
+    WgFileGuardCleanup();
+}
+
+VOID
+WgKernelCleanup(VOID)
+{
+    WgCleanupComponents();
+}
+
+static VOID
+WgLegacyUnload(_In_ PDRIVER_OBJECT DriverObject)
+{
+    UNREFERENCED_PARAMETER(DriverObject);
+    WgCleanupComponents();
 }
 
 NTSTATUS
@@ -378,7 +407,6 @@ DriverEntry(
 
     g_DeviceObject = deviceObject;
 
-    DriverObject->DriverUnload = WgUnload;
     DriverObject->MajorFunction[IRP_MJ_CREATE] = WgDispatchCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLOSE] = WgDispatchCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLEANUP] = WgDispatchCreateClose;
@@ -388,7 +416,7 @@ DriverEntry(
     if (!NT_SUCCESS(status))
     {
         DbgPrint("WindGirdKernel: PsSetCreateProcessNotifyRoutineEx failed 0x%08X\n", status);
-        WgUnload(DriverObject);
+        WgCleanupComponents();
         return status;
     }
     g_NotifyRegistered = TRUE;
@@ -397,12 +425,23 @@ DriverEntry(
     if (!NT_SUCCESS(status))
     {
         DbgPrint("WindGirdKernel: PsSetLoadImageNotifyRoutine failed 0x%08X\n", status);
-        WgUnload(DriverObject);
+        WgCleanupComponents();
         return status;
     }
     g_ImageNotifyRegistered = TRUE;
 
     WgGptWatchdogStart();
+
+    WgFileGuardInitialize();
+    {
+        PFLT_FILTER filter = NULL;
+        status = WgFileGuardRegister(DriverObject, &filter);
+        if (!NT_SUCCESS(status))
+        {
+            DbgPrint("WindGirdKernel: file guard unavailable (0x%08X), running in observation-only mode\n", status);
+            DriverObject->DriverUnload = WgLegacyUnload;
+        }
+    }
 
     DbgPrint("WindGirdKernel: ready (capacity=%u events)\n", WG_EVENT_CAPACITY);
     return STATUS_SUCCESS;

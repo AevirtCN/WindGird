@@ -31,9 +31,12 @@
                                    Foreground="#1F2937" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="BodyText" FontFamily="Microsoft YaHei UI" FontSize="12" Foreground="#1F2937"
                                    TextWrapping="Wrap" LineHeight="17.5" Margin="0,3,0,0" MaxHeight="54" />
-                        <Button x:Name="ActionButton" FontFamily="Microsoft YaHei UI" Content="查看" Click="Action_Click" Visibility="Collapsed"
-                                HorizontalAlignment="Left" Margin="0,5,0,0" Padding="10,4" FontSize="11"
-                                Style="{StaticResource GhostButton}" Foreground="#1F2937" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,5,0,0">
+                            <Button x:Name="ActionButton" FontFamily="Microsoft YaHei UI" Content="查看" Click="Action_Click" Visibility="Collapsed"
+                                    Padding="10,4" FontSize="11" Style="{StaticResource GhostButton}" Foreground="#1F2937" />
+                            <Button x:Name="SecondaryButton" FontFamily="Microsoft YaHei UI" Content="取消" Click="Secondary_Click" Visibility="Collapsed"
+                                    Padding="10,4" FontSize="11" Style="{StaticResource GhostButton}" Foreground="#1F2937" />
+                        </StackPanel>
                     </StackPanel>
 
                     <Button Grid.Column="2" Content="×" Click="Close_Click" Width="24" Height="24"

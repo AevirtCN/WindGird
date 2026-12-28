@@ -13,11 +13,14 @@ public readonly struct KernelEvent
     public uint Type { get; init; }
     public uint ProcessId { get; init; }
     public uint ParentProcessId { get; init; }
+    /// <summary>对于 DeleteQuery：等待用户确认的请求 ID；ParentProcessId 为最近 1 秒删除计数。</summary>
+    public uint Reserved { get; init; }
     public string ImagePath { get; init; }
 
     public const uint ProcessCreate = 1;
     public const uint ProcessExit = 2;
     public const uint ImageLoad = 3;
+    public const uint DeleteQuery = 4;
 
     internal static KernelEvent Parse(byte[] buffer, int offset)
     {
@@ -34,10 +37,40 @@ public readonly struct KernelEvent
             Type = BitConverter.ToUInt32(buffer, offset + 4),
             ProcessId = BitConverter.ToUInt32(buffer, offset + 8),
             ParentProcessId = BitConverter.ToUInt32(buffer, offset + 12),
+            Reserved = BitConverter.ToUInt32(buffer, offset + 16),
             ImagePath = path
         };
     }
 }
+
+/// <summary>对应 Driver/WindGirdKernelIoctl.h 的 WG_GUARD_CONFIG（2116 字节，Pack=4）。</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 4, CharSet = CharSet.Unicode)]
+public struct KernelFileGuardConfig
+{
+    public uint Size;
+    public uint Enabled;
+    public uint BurstThreshold;
+    public uint WindowMs;
+    public uint WaitTimeoutMs;
+    public uint AllowTtlMs;
+    public uint DenyTtlMs;
+    public uint AllowedPid;
+    public uint RootCount;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Root0;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Root1;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Root2;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Root3;
+}
+
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+internal struct KernelDeleteDecision
+{
+    public uint Size;
+    public uint RequestId;
+    public uint Allow;
+}
+
+public sealed record KernelDeleteRequest(uint RequestId, uint ProcessId, int RecentCount, string NtPath);
 
 /// <summary>
 /// WindGirdKernel.sys 的用户态客户端。仅有在“WindGird For Development”版且系统已重启进入
@@ -50,12 +83,15 @@ public sealed class KernelMonitor : IDisposable
     private const uint FileDeviceUnknown = 0x00000022;
     private const uint MethodBuffered = 0;
     private const uint FileReadData = 0x0001;
+    private const uint FileWriteData = 0x0002;
 
     private static uint CtlCode(uint function, uint access) =>
         (FileDeviceUnknown << 16) | (access << 14) | (function << 2) | MethodBuffered;
 
     private static readonly uint IoctlGetEvents = CtlCode(0x801, FileReadData);
-    private static readonly uint IoctlClearEvents = CtlCode(0x802, 0x0002);
+    private static readonly uint IoctlClearEvents = CtlCode(0x802, FileWriteData);
+    private static readonly uint IoctlSetGuardConfig = CtlCode(0x804, FileWriteData);
+    private static readonly uint IoctlResolveDelete = CtlCode(0x805, FileWriteData);
 
     private const int BatchEvents = 64;
 
@@ -112,6 +148,63 @@ public sealed class KernelMonitor : IDisposable
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>下发内核删除拦截策略（受保护目录、阈值、等待超时与允许的 PID）。</summary>
+    public bool ConfigureFileGuard(KernelFileGuardConfig config)
+    {
+        try
+        {
+            config.Root0 ??= string.Empty;
+            config.Root1 ??= string.Empty;
+            config.Root2 ??= string.Empty;
+            config.Root3 ??= string.Empty;
+            var size = Marshal.SizeOf<KernelFileGuardConfig>();
+            config.Size = (uint)size;
+            var ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(config, ptr, false);
+                return DeviceIoControl(_handle, IoctlSetGuardConfig, ptr, size, IntPtr.Zero, 0, out _, IntPtr.Zero);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>回复内核：允许或阻止某个等待中的删除请求。</summary>
+    public bool ResolveDeleteRequest(uint requestId, bool allow)
+    {
+        try
+        {
+            var decision = new KernelDeleteDecision
+            {
+                Size = (uint)Marshal.SizeOf<KernelDeleteDecision>(),
+                RequestId = requestId,
+                Allow = allow ? 1u : 0u
+            };
+            var size = Marshal.SizeOf<KernelDeleteDecision>();
+            var ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(decision, ptr, false);
+                return DeviceIoControl(_handle, IoctlResolveDelete, ptr, size, IntPtr.Zero, 0, out _, IntPtr.Zero);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -219,6 +312,17 @@ public sealed class KernelMonitor : IDisposable
         int nOutBufferSize,
         out int lpBytesReturned,
         IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(
+        SafeFileHandle hDevice,
+        uint dwIoControlCode,
+        IntPtr lpInBuffer,
+        int nInBufferSize,
+        IntPtr lpOutBuffer,
+        int nOutBufferSize,
+        out int lpBytesReturned,
+        IntPtr lpOverlapped);
 }
 
 /// <summary>把内核返回的 NT 设备路径（\Device\HarddiskVolumeX\...）转成 Win32 路径。</summary>
@@ -253,6 +357,36 @@ public static class NtPathMapper
         }
 
         return ntPath;
+    }
+
+    /// <summary>把 Win32 路径转换成内核看到的 NT 设备路径前缀（\Device\HarddiskVolumeX\...）。</summary>
+    public static string ToNtPathPrefix(string win32Path)
+    {
+        if (string.IsNullOrWhiteSpace(win32Path))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var full = Path.GetFullPath(win32Path).TrimEnd('\\');
+            if (full.Length >= 2 && full[1] == ':')
+            {
+                var drive = full[..2];
+                foreach (var (device, mapped) in DriveMap.Value)
+                {
+                    if (string.Equals(mapped, drive, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return device + full[2..];
+                    }
+                }
+            }
+            return full;
+        }
+        catch
+        {
+            return win32Path;
+        }
     }
 
     private static List<(string Device, string Drive)> BuildMap()
