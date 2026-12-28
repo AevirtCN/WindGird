@@ -1,10 +1,9 @@
 #ifndef WINDGIRD_FILE_GUARD_H
 #define WINDGIRD_FILE_GUARD_H
 
-#include <fltKernel.h>
 #include "WindGirdKernelIoctl.h"
 
-NTSTATUS WgFileGuardRegister(_In_ PDRIVER_OBJECT DriverObject, _Out_ PFLT_FILTER *Filter);
+NTSTATUS WgFileGuardRegister(_In_ PDRIVER_OBJECT DriverObject, _Out_opt_ PVOID *Filter);
 VOID WgFileGuardCleanup(VOID);
 VOID WgFileGuardInitialize(VOID);
 NTSTATUS WgFileGuardSetConfig(_In_reads_bytes_(InputLength) PVOID Buffer, _In_ ULONG InputLength);

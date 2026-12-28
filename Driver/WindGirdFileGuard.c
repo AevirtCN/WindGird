@@ -15,6 +15,9 @@
 #include <ntstrsafe.h>
 #include "WindGirdFileGuard.h"
 
+/* PsGetProcessImageFileName 由 ntoskrnl 导出，但 WDK 头文件未公开声明。 */
+PCHAR PsGetProcessImageFileName(_In_ PEPROCESS Process);
+
 #define WG_PENDING_MAX       16
 #define WG_PROC_MAX          128
 #define WG_WAIT_MAX_MS       30000
@@ -587,7 +590,7 @@ static const FLT_REGISTRATION g_FileGuardRegistration = {
     NULL
 };
 
-NTSTATUS WgFileGuardRegister(_In_ PDRIVER_OBJECT DriverObject, _Out_ PFLT_FILTER *Filter)
+NTSTATUS WgFileGuardRegister(_In_ PDRIVER_OBJECT DriverObject, _Out_opt_ PVOID *Filter)
 {
     NTSTATUS status;
 
@@ -615,7 +618,7 @@ NTSTATUS WgFileGuardRegister(_In_ PDRIVER_OBJECT DriverObject, _Out_ PFLT_FILTER
 
     g_FilterStarted = TRUE;
     if (Filter != NULL) {
-        *Filter = g_Filter;
+        *Filter = (PVOID)g_Filter;
     }
     DbgPrint("WindGirdKernel: file guard minifilter started\n");
     return STATUS_SUCCESS;

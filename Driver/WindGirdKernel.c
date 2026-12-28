@@ -434,7 +434,7 @@ DriverEntry(
 
     WgFileGuardInitialize();
     {
-        PFLT_FILTER filter = NULL;
+        PVOID filter = NULL;
         status = WgFileGuardRegister(DriverObject, &filter);
         if (!NT_SUCCESS(status))
         {
