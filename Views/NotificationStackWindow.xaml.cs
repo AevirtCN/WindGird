@@ -3,6 +3,7 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using WindGird.UI.Services;
 using WindGird.UI.Services.Wpf;
 
 namespace WindGird.UI.Views;
@@ -130,7 +131,7 @@ public sealed partial class NotificationStackWindow : Window
         double maxWidth = 0;
         foreach (var view in ordered)
         {
-            maxWidth = Math.Max(maxWidth, view.ViewWidth);
+            maxWidth = Math.Max(maxWidth, NotificationGroupView.ViewWidth);
             if (_targetY.TryGetValue(view, out var oldY))
             {
                 _targetY[view] = y;

@@ -184,7 +184,7 @@ public sealed class NotificationGroupView : Grid
                 Spacing = 8,
                 Margin = new Thickness(0, 8, 0, 0),
             };
-            _primaryButton = MakeActionButton("允许继续", Color.FromArgb(255, 37, 99, 235), Colors.White, primary: true);
+            _primaryButton = MakeActionButton("允许继续", Color.FromArgb(255, 37, 99, 235), Color.FromArgb(255, 255, 255, 255), primary: true);
             _secondaryButton = MakeActionButton("阻止删除", Color.FromArgb(34, 239, 68, 68), Color.FromArgb(255, 185, 28, 28), primary: false);
             _primaryButton.Click += (_, _) =>
             {
@@ -217,7 +217,7 @@ public sealed class NotificationGroupView : Grid
                 FontFamily = UiFont,
                 FontSize = 11,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                Foreground = new SolidColorBrush(Colors.White),
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Text = "1",
@@ -507,7 +507,7 @@ public sealed class NotificationGroupView : Grid
         try
         {
             var visual = ElementCompositionPreview.GetElementVisual(element);
-            visual.CenterPoint = new Vector3(ViewWidth / 2f, 80f, 0);
+            visual.CenterPoint = new Vector3((float)ViewWidth / 2f, 80f, 0);
             var anim = visual.Compositor.CreateVector3KeyFrameAnimation();
             var ease = visual.Compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
             anim.InsertKeyFrame(0f, new Vector3(from, from, 1f));

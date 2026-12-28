@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
+using WindGird.UI.Services;
 using WindGird.UI.Services.Wpf;
 
 namespace WindGird.UI.Views;
