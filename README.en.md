@@ -1,4 +1,4 @@
-# WindGird Plus 1.3.1
+# WindGird Plus 1.3.2
 
 ![Overview](docs/screenshots/app-overview.png)
 
@@ -23,7 +23,9 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 - **Hardened sandbox**: low-integrity restricted token + Job Object; token or job failures fail closed.
 - **Installer progress and ETA**: extraction progress is based on real bytes written to the temp directory and refreshed every 150 ms with remaining-time estimates; file copying reports file/byte progress in real time and stays cancellable mid-file.
 - **Installer and uninstaller**: single-file setup installs the root certificate, shortcuts, context-menu entry and uninstall entry; when an existing installation is detected it offers update install (only changed files), fresh install (removes old program and user data, with an optional compressed `.bin` config backup), and restore-my-config from a `.bin` backup; uninstall can keep or remove local user data.
-- **OTA updates**: default policy is auto download + verified silent install; switching to prompt-only auto download or disabling automatic updates is available in Settings → About.
+- **File transaction guard (V1.3.2)**: mirrors Documents / Desktop / Pictures into a per-boot rollback vault; burst edits (100+ files in 1s) with entropy/header/extension encryption signals freeze originals and ask for rollback through the secure-desktop gate; declining keeps backups until next reboot. Mass deletion (100+ files in 1s) is automatically restored from baseline with a danger toast and audit log.
+- **Developer edition boot & GPT guard (V1.3.2)**: `WindGirdBoot.efi` chains to `bootmgfw.efi` with SHA-256 verification and pre-OS GPT validation/quarantine/rebuild; the kernel driver adds a 5-second GPT watchdog that restores the in-memory baseline on corruption.
+- **OTA updates**: default policy is auto download + verified silent install, re-checked every 5 minutes after the initial startup check; prompt-only auto download or disabling automatic updates is available in Settings → About.
 
 ## Screenshots
 

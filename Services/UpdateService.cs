@@ -78,6 +78,17 @@ public static class UpdateService
         }
     }
 
+    /// <summary>V1.3.2：OTA 后台检查间隔，默认 5 分钟（配置非法时回退到 5 分钟）。</summary>
+    public static TimeSpan CheckInterval
+    {
+        get
+        {
+            var minutes = AppSettings.Current.UpdateCheckIntervalMinutes;
+            if (minutes < 1 || minutes > 1440) minutes = 5;
+            return TimeSpan.FromMinutes(minutes);
+        }
+    }
+
     /// <summary>启动时是否应该自动检查更新。</summary>
     public static bool AutoCheckEnabled => CurrentMode != ModeOff;
 

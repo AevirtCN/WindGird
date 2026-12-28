@@ -129,8 +129,8 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public string UpdateModeDescription => UpdateModeIndex switch
     {
-        0 => "默认：启动后自动检查、自动下载，校验 WindGird 发布证书签名后自动静默安装并重启（如出现 UAC 请选择“是”）。",
-        1 => "启动后自动检查并在后台下载，校验签名通过后弹窗提示；只有你点击“立即安装”才会安装并重启。",
+        0 => "默认：启动后每 5 分钟自动检查、自动下载，校验 WindGird 发布证书签名后自动静默安装并重启（如出现 UAC 请选择“是”）。",
+        1 => "启动后每 5 分钟自动检查并在后台下载，校验签名通过后弹窗提示；只有你点击“立即安装”才会安装并重启。",
         _ => "关闭自动更新：不会自动检查、下载或安装。仍可在本页点击“检查更新”手动安装。"
     };
 
