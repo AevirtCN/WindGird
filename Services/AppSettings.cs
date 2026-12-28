@@ -89,7 +89,7 @@ public sealed class AppSettingsData
     /// </summary>
     public string UpdateMode { get; set; } = "auto";
 
-    /// <summary>V1.3.2：OTA 后台自动检查间隔（分钟），默认 5 分钟。</summary>
+    /// <summary>V1.3.4：OTA 后台自动检查间隔（分钟），默认 5 分钟。</summary>
     public int UpdateCheckIntervalMinutes { get; set; } = 5;
 
     /// <summary>旧版（V1.2.1~V1.2.3）的自动检查开关，仅用于升级时迁移到 UpdateMode。</summary>

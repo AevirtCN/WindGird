@@ -78,7 +78,7 @@ public static class UpdateService
         }
     }
 
-    /// <summary>V1.3.2：OTA 后台检查间隔，默认 5 分钟（配置非法时回退到 5 分钟）。</summary>
+    /// <summary>V1.3.4：OTA 后台检查间隔，默认 5 分钟（配置非法时回退到 5 分钟）。</summary>
     public static TimeSpan CheckInterval
     {
         get
