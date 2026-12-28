@@ -438,12 +438,12 @@ public partial class App : Application
 
             var body = $"{procName}（PID {req.ProcessId}）试图删除：{fileName}\n" +
                        $"最近 1 秒内该程序已尝试删除 {req.RecentCount} 个受保护目录中的文件。\n" +
-                       "是否允许这一次删除？超时将自动阻止。";
+                       "允许后将放行该程序 4 秒内的删除；超时自动阻止。";
             Services.Wpf.WpfBridge.Toast(
                 "WindGird 实时文件防护",
                 body,
                 "warning",
-                "允许这一次",
+                "允许继续",
                 () => Resolve(true),
                 "阻止删除",
                 () => Resolve(false),

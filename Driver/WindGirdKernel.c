@@ -1,11 +1,12 @@
 /*
  * WindGirdKernel.sys —— WindGird For Development 内核驱动（仅测试签名 / testsigning 环境使用）
  *
- * 定位：轻量级进程与镜像加载监控驱动（WDM，无 KMDF/WDF 依赖）。
+ * 定位：进程/镜像监控 + Minifilter 实时文件删除防护（无 KMDF/WDF 依赖）。
  *   - PsSetCreateProcessNotifyRoutineEx：记录进程创建 / 退出；
  *   - PsSetLoadImageNotifyRoutine：记录模块（PE）加载路径；
- *   - 事件写入固定大小非分页环形缓冲区，用户态通过 IOCTL 拉取；
- *   - 只做观测，不拦截、不改写任何系统行为 —— 把测试签名驱动的风险压到最低。
+ *   - FltRegisterFilter / FltStartFiltering：拦截受保护目录（桌面/文档/图片/下载）的
+ *     删除请求，非资源管理器程序或 1 秒内批量删除时经用户态确认后放行/拒绝；
+ *   - 事件写入固定大小非分页环形缓冲区，用户态通过 IOCTL 拉取并回复删除确认。
  *
  * 设备：\Device\WindGirdKernel（符号链接 \DosDevices\WindGirdKernel）
  * 安全：仅 SYSTEM 与 Administrators 可打开（IoCreateDeviceSecure）。
