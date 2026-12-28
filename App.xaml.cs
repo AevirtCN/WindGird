@@ -414,8 +414,16 @@ public partial class App : Application
         {
             var win32 = Services.Driver.NtPathMapper.ToWin32Path(req.NtPath);
             if (string.IsNullOrWhiteSpace(win32)) win32 = req.NtPath;
-            var procWin32 = Services.Driver.NtPathMapper.ToWin32Path(req.ImagePath);
-            var procName = string.IsNullOrWhiteSpace(procWin32) ? "未知程序" : Path.GetFileName(procWin32);
+            var procName = "未知程序";
+            try
+            {
+                using var proc = System.Diagnostics.Process.GetProcessById((int)req.ProcessId);
+                procName = proc.ProcessName + ".exe";
+            }
+            catch
+            {
+                // 进程可能已经退出，保留通用描述
+            }
             var fileName = Path.GetFileName(win32);
             if (string.IsNullOrWhiteSpace(fileName)) fileName = win32;
 

@@ -66,7 +66,7 @@ public sealed partial class ToastWindow : Window
     private bool _dismissed;
     private double _scale = 1.0;
     private int _widthPx = WidthDip;
-    private int _heightPx = HeightDip;
+    private int _heightPx = NormalHeightDip;
     private int _radiusPx = RadiusDip;
     private int _edgeMarginPx = EdgeMarginDip;
 
