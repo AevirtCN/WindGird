@@ -100,6 +100,7 @@ public sealed class KernelMonitor : IDisposable
     private readonly Thread _thread;
     private readonly Action<KernelEvent> _onEvent;
     private long _pulled;
+    private volatile bool _guardActive;
 
     public bool IsRunning { get; private set; }
 
@@ -166,7 +167,9 @@ public sealed class KernelMonitor : IDisposable
             try
             {
                 Marshal.StructureToPtr(config, ptr, false);
-                return DeviceIoControl(_handle, IoctlSetGuardConfig, ptr, size, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                var ok = DeviceIoControl(_handle, IoctlSetGuardConfig, ptr, size, IntPtr.Zero, 0, out _, IntPtr.Zero);
+                _guardActive = ok && config.Enabled != 0;
+                return ok;
             }
             finally
             {
@@ -255,7 +258,9 @@ public sealed class KernelMonitor : IDisposable
                 // 驱动被卸载/停止时设备句柄失效：安静退出
             }
 
-            _cts.Token.WaitHandle.WaitOne(350);
+            // 启用内核删除拦截时轮询更密，保证删除弹窗能在一帧左右内出现；
+            // 仅观测模式（无拦截）仍用 350ms，降低空闲 CPU 占用。
+            _cts.Token.WaitHandle.WaitOne(_guardActive ? 50 : 350);
         }
     }
 
