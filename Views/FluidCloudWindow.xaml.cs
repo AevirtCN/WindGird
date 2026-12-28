@@ -75,6 +75,10 @@ public sealed partial class FluidCloudWindow : Window
         {
             CancelCollapse();
             ResetRootVisual();
+            _collapsing = false;
+            _expanding = false;
+            _expanded = true;
+            TextHost.Visibility = Visibility.Visible;
         }
 
         if (_expanding || _expanded)
@@ -105,13 +109,14 @@ public sealed partial class FluidCloudWindow : Window
 
         try
         {
-            ApplyShell();
             ResetRootVisual();
             TextHost.Visibility = Visibility.Collapsed;
             TextHost.Opacity = 0;
             _currentWidth = CollapsedWidthDip;
             ApplyBounds(CollapsedWidthDip);
             WindowChrome.ShowNoActivate(this, alreadyShown: false);
+            ApplyShell();
+            ApplyBounds(CollapsedWidthDip);
         }
         catch
         {
@@ -231,7 +236,7 @@ public sealed partial class FluidCloudWindow : Window
         _expanded = false;
         TextHost.Visibility = Visibility.Visible;
         var target = MeasureTargetWidth();
-        TextHost.Opacity = 1;
+        TextHost.Opacity = 0;
         AnimateTextIn();
 
         _animDone = () =>

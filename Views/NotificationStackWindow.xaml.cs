@@ -196,9 +196,9 @@ public sealed partial class NotificationStackWindow : Window
 
             if (!_shown)
             {
-                ApplyShell();
                 _shown = true;
                 WindowChrome.ShowNoActivate(this, alreadyShown: false);
+                ApplyShell();
             }
 
             WindowChrome.SetBounds(this, rect, radiusPx);
