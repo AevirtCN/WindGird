@@ -1,12 +1,12 @@
-# WindGird Plus 1.3.4
+# WindGird Plus 1.3.5
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.3.4
+## Release notes — V1.3.5
 
-V1.3.4 packages the complete boot, disk and file-protection stack into both the standard and For Development installers: `WindGirdBoot.efi` (SHA-256 verification, full-device-path chainload to `bootmgfw.efi`, pre-OS GPT validation/quarantine/rebuild), the kernel GPT watchdog (checks LBA0–33 every 5 seconds and restores the baseline), the test-signed `WindGirdKernel.sys`, and the file transaction / mass-deletion guard. Version numbers are unified at `1.3.4`.
+V1.3.5 modernizes WindGird's notification system: the bottom-right alerts are now grouped into a single Liquid Glass stack per category (pending confirmation, block, quarantine, scan, system) with animated count badges, stacked ghost cards and spring transitions; the standard edition no longer shows misleading "blocked without backup" popups when no rollback data exists; all seven notification icons were redrawn as SVGs; and a top-center Fluid Cloud dynamically shows scan progress and block/quarantine summaries as `事件 | 内容`, expanding from a circular icon after 0.5 seconds and sliding upward off-screen when dismissed. Version numbers are unified at `1.3.5` with no beta suffix.
 
 ## Highlights
 
