@@ -3,6 +3,8 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Wpf;
 
@@ -19,9 +21,13 @@ public sealed partial class NotificationStackWindow : Window
     private const double GapDip = 10;
     private const double EdgeMarginDip = 16;
     private const int RadiusDip = 24;
+    private const int SoloRadiusDip = 18;
 
     private readonly Dictionary<NotificationCategory, NotificationGroupView> _views = new();
     private readonly Dictionary<NotificationGroupView, double> _targetY = new();
+    private readonly Brush _shellBrush;
+    private readonly Brush _shellBorderBrush;
+    private readonly SolidColorBrush _transparentBrush = new(Color.FromArgb(0, 255, 255, 255));
     private bool _shown;
     private bool _backdropApplied;
     private double _lastHeightDip;
@@ -31,6 +37,8 @@ public sealed partial class NotificationStackWindow : Window
     public NotificationStackWindow()
     {
         InitializeComponent();
+        _shellBrush = Shell.Background;
+        _shellBorderBrush = Shell.BorderBrush;
         try
         {
             Root.Loaded += (_, _) => ApplyShell();
@@ -127,10 +135,34 @@ public sealed partial class NotificationStackWindow : Window
             return;
         }
 
+        // 只有一个类别（包含单条通知）时不再套外层“收纳栏”，避免卡片外面再大一圈造成双层观感；
+        // 多类别时保留外层收纳玻璃底，把不同类别的堆叠归在一起。
+        var showShelf = ordered.Count >= 2;
+        if (showShelf)
+        {
+            Shell.Background = _shellBrush;
+            Shell.BorderBrush = _shellBorderBrush;
+            Shell.BorderThickness = new Thickness(1);
+            Shell.CornerRadius = new CornerRadius(RadiusDip);
+            Glow.Visibility = Visibility.Visible;
+            GroupCanvas.Margin = new Thickness(PaddingDip);
+        }
+        else
+        {
+            Shell.Background = _transparentBrush;
+            Shell.BorderBrush = _transparentBrush;
+            Shell.BorderThickness = new Thickness(0);
+            Shell.CornerRadius = new CornerRadius(SoloRadiusDip);
+            Glow.Visibility = Visibility.Collapsed;
+            GroupCanvas.Margin = new Thickness(0);
+        }
+
         double y = 0;
         double maxWidth = 0;
         foreach (var view in ordered)
         {
+            var solo = !showShelf && ordered.Count == 1 && view.ItemCount <= 1;
+            view.SetSolo(solo);
             maxWidth = Math.Max(maxWidth, NotificationGroupView.ViewWidth);
             if (_targetY.TryGetValue(view, out var oldY))
             {
@@ -150,13 +182,17 @@ public sealed partial class NotificationStackWindow : Window
         }
 
         var contentHeight = Math.Max(0, y - GapDip);
-        var totalHeight = contentHeight + PaddingDip * 2;
+        var pad = showShelf ? PaddingDip : 0;
+        var totalHeight = contentHeight + pad * 2;
+        var windowWidth = showShelf ? WindowWidthDip : NotificationGroupView.ViewWidth;
+        var radius = showShelf ? RadiusDip : SoloRadiusDip;
         GroupCanvas.Height = contentHeight;
+        Root.Width = windowWidth;
         Root.Height = totalHeight;
         Shell.Height = totalHeight;
         GroupCanvas.Width = maxWidth;
 
-        ShowOrUpdateWindow(totalHeight);
+        ShowOrUpdateWindow(totalHeight, windowWidth, radius);
     }
 
     private void AnimateShift(NotificationGroupView view, float deltaY)
@@ -180,19 +216,19 @@ public sealed partial class NotificationStackWindow : Window
         }
     }
 
-    private void ShowOrUpdateWindow(double heightDip)
+    private void ShowOrUpdateWindow(double heightDip, double widthDip, int radiusDip)
     {
         try
         {
             var scale = WindowChrome.GetScale(this);
-            var widthPx = Math.Max(1, (int)Math.Round(WindowWidthDip * scale));
+            var widthPx = Math.Max(1, (int)Math.Round(widthDip * scale));
             var heightPx = Math.Max(1, (int)Math.Round(heightDip * scale));
             var work = WindowChrome.WorkArea(this);
             var margin = (int)Math.Round(EdgeMarginDip * scale);
             var x = work.X + work.Width - widthPx - margin;
             var y = work.Y + work.Height - heightPx - margin;
             var rect = new Windows.Graphics.RectInt32(x, y, widthPx, heightPx);
-            var radiusPx = (int)Math.Round(RadiusDip * scale);
+            var radiusPx = (int)Math.Round(radiusDip * scale);
 
             if (!_shown)
             {

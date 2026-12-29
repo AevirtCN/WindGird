@@ -20,7 +20,7 @@
             </Border.Background>
             <Grid>
                 <!-- 液态玻璃高光：顶部细亮边 + 左上柔光 -->
-                <Border CornerRadius="24" IsHitTestVisible="False">
+                <Border x:Name="Glow" CornerRadius="24" IsHitTestVisible="False">
                     <Border.Background>
                         <RadialGradientBrush Center="0.12,0.02" GradientOrigin="0.12,0.02" RadiusX="0.9" RadiusY="0.7">
                             <GradientStop Color="#55FFFFFF" Offset="0" />

@@ -13,8 +13,8 @@ namespace WindGird.UI.Views;
 
 /// <summary>
 /// 屏幕顶部中央的“流体云”实时动态条：
-/// 先以 44×44 圆形图标出现，500ms 后向两侧展开为“事件名称 | 内容”，
-/// 收起时整体上移出屏幕。玻璃底由真实系统 Acrylic 提供。
+/// 先以 44×44 圆形图标出现，约 0.5 秒后向两侧展开为“事件名称 | 内容”，
+/// 收起时整体向上移出屏幕；展开、保持与收起都由同一个 UI 计时器状态机驱动，避免卡片卡住不消失。
 /// </summary>
 public sealed partial class FluidCloudWindow : Window
 {
@@ -22,26 +22,30 @@ public sealed partial class FluidCloudWindow : Window
     private const double HeightDip = 44;
     private const double TopMarginDip = 10;
     private const int RadiusDip = 22;
+    private const long ExpandDelayMs = 500;
+    private const int ExpandDurationMs = 430;
+    private const int CollapseDurationMs = 250;
 
     private static readonly Dictionary<string, SvgImageSource> IconCache = new();
 
-    private DispatcherQueueTimer? _expandTimer;
-    private DispatcherQueueTimer? _collapseTimer;
-    private DispatcherQueueTimer? _widthTimer;
-    private DispatcherQueueTimer? _hideTimer;
-
+    private readonly DispatcherQueueTimer _tick;
+    private bool _tickRunning;
     private bool _shown;
     private bool _shellApplied;
     private bool _expanded;
     private bool _expanding;
     private bool _collapsing;
+    private bool _widthAnimating;
     private bool _sticky;
     private double _currentWidth = CollapsedWidthDip;
-    private double _animFrom;
-    private double _animTo;
-    private long _animStartMs;
-    private int _animDurationMs;
-    private Action? _animDone;
+    private double _holdSeconds = 4.2;
+    private long _expandAtMs;
+    private long _collapseAtMs = long.MaxValue;
+    private long _widthAnimStartMs;
+    private double _widthFrom;
+    private double _widthTo;
+    private int _widthAnimMs;
+    private long _collapseAnimStartMs;
     private string _eventName = "";
     private string _content = "";
     private NotificationKind _kind = NotificationKind.Info;
@@ -50,9 +54,11 @@ public sealed partial class FluidCloudWindow : Window
     {
         InitializeComponent();
         ContentText.MaxWidth = 420;
+        _tick = DispatcherQueue.GetForCurrentThread()!.CreateTimer();
+        _tick.Interval = TimeSpan.FromMilliseconds(16);
+        _tick.IsRepeating = true;
+        _tick.Tick += OnTick;
     }
-
-    private static DispatcherQueue Queue => Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()!;
 
     public void Update(string eventName, string content, NotificationKind kind, bool sticky, double holdSeconds = 4.2)
     {
@@ -60,51 +66,71 @@ public sealed partial class FluidCloudWindow : Window
         _content = content ?? "";
         _kind = kind;
         _sticky = sticky;
+        _holdSeconds = Math.Clamp(holdSeconds <= 0 ? 4.2 : holdSeconds, 0.8, 30);
 
         EventText.Text = _eventName;
         ContentText.Text = _content;
         UpdateIcon();
 
+        var now = Environment.TickCount64;
         if (!_shown)
         {
-            BeginShow(sticky, holdSeconds);
+            BeginShow(now);
             return;
         }
 
         if (_collapsing)
         {
-            CancelCollapse();
-            ResetRootVisual();
+            // 收起动画中途又来了新动态：恢复显示并继续更新。
             _collapsing = false;
             _expanding = false;
             _expanded = true;
+            ResetRootVisual();
             TextHost.Visibility = Visibility.Visible;
+            TextHost.Opacity = 1;
+            ApplyBounds(_currentWidth);
         }
 
         if (_expanding || _expanded)
         {
             var target = MeasureTargetWidth();
-            if (_expanded && Math.Abs(target - _currentWidth) > 2.0)
+            if (_expanded)
             {
-                StartWidthAnimation(_currentWidth, target, 260);
+                if (Math.Abs(target - _currentWidth) > 2.0)
+                {
+                    StartWidthAnimation(_currentWidth, target, 240, now);
+                }
             }
-            else if (_expanding)
+            else if (_widthAnimating)
             {
-                _animTo = target;
+                _widthTo = target;
             }
         }
 
-        if (_sticky) CancelCollapse();
-        else if (_expanded) ScheduleCollapse(holdSeconds);
-        // 还在 500ms 收起态等待展开时只更新文字，不重置展开计时器，避免扫描进度频繁刷新导致一直不展开。
+        if (_sticky)
+        {
+            _collapseAtMs = long.MaxValue;
+        }
+        else if (_expanded)
+        {
+            _collapseAtMs = now + (long)(_holdSeconds * 1000);
+        }
+        else
+        {
+            var remaining = _expanding
+                ? Math.Max(0, _widthAnimStartMs + _widthAnimMs - now)
+                : Math.Max(0, _expandAtMs - now) + ExpandDurationMs;
+            _collapseAtMs = now + remaining + (long)(_holdSeconds * 1000);
+        }
     }
 
-    private void BeginShow(bool sticky, double holdSeconds)
+    private void BeginShow(long now)
     {
         _shown = true;
         _expanded = false;
         _expanding = false;
         _collapsing = false;
+        _widthAnimating = false;
         _currentWidth = CollapsedWidthDip;
 
         try
@@ -112,7 +138,6 @@ public sealed partial class FluidCloudWindow : Window
             ResetRootVisual();
             TextHost.Visibility = Visibility.Collapsed;
             TextHost.Opacity = 0;
-            _currentWidth = CollapsedWidthDip;
             ApplyBounds(CollapsedWidthDip);
             WindowChrome.ShowNoActivate(this, alreadyShown: false);
             ApplyShell();
@@ -120,11 +145,17 @@ public sealed partial class FluidCloudWindow : Window
         }
         catch
         {
-            // 忽略，仍继续展开逻辑
+            // 忽略，仍继续状态机
         }
 
         AnimateIconIn();
-        ScheduleExpand(500, sticky, holdSeconds);
+        _expandAtMs = now + ExpandDelayMs;
+        _collapseAtMs = _sticky ? long.MaxValue : now + ExpandDelayMs + ExpandDurationMs + (long)(_holdSeconds * 1000);
+        if (!_tickRunning)
+        {
+            _tickRunning = true;
+            _tick.Start();
+        }
     }
 
     private void ApplyShell()
@@ -211,77 +242,102 @@ public sealed partial class FluidCloudWindow : Window
         }
     }
 
-    private void ScheduleExpand(double delayMs, bool sticky, double holdSeconds)
+    private void OnTick(DispatcherQueueTimer sender, object args)
     {
-        _expandTimer?.Stop();
-        _expandTimer ??= Queue.CreateTimer();
-        _expandTimer.Interval = TimeSpan.FromMilliseconds(delayMs);
-        _expandTimer.IsRepeating = false;
-        _expandTimer.Tick -= OnExpandTimerTick;
-        _expandTimer.Tick += OnExpandTimerTick;
-        _expandTimer.Start();
+        var now = Environment.TickCount64;
+        if (!_shown)
+        {
+            StopTick();
+            return;
+        }
+
+        if (_collapsing)
+        {
+            var raw = Math.Clamp((now - _collapseAnimStartMs) / (double)CollapseDurationMs, 0.0, 1.0);
+            var eased = raw * raw;
+            try
+            {
+                var visual = ElementCompositionPreview.GetElementVisual(Root);
+                visual.Offset = new Vector3(0, (float)(-66.0 * eased), 0);
+                visual.Opacity = (float)(1.0 - raw);
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            if (raw >= 1.0)
+            {
+                HideNow();
+            }
+            return;
+        }
+
+        if (_widthAnimating)
+        {
+            var raw = Math.Clamp((now - _widthAnimStartMs) / (double)_widthAnimMs, 0.0, 1.0);
+            const double c1 = 1.22;
+            const double c3 = c1 + 1.0;
+            var t = raw - 1.0;
+            var eased = 1.0 + c3 * t * t * t + c1 * t * t;
+            _currentWidth = _widthFrom + (_widthTo - _widthFrom) * eased;
+            ApplyBounds(_currentWidth);
+
+            if (raw >= 1.0)
+            {
+                _currentWidth = _widthTo;
+                ApplyBounds(_currentWidth);
+                _widthAnimating = false;
+                if (_expanding)
+                {
+                    _expanding = false;
+                    _expanded = true;
+                    if (!_sticky && _collapseAtMs == long.MaxValue)
+                    {
+                        _collapseAtMs = now + (long)(_holdSeconds * 1000);
+                    }
+                }
+            }
+        }
+
+        if (!_expanding && !_expanded && now >= _expandAtMs)
+        {
+            BeginExpand(now);
+        }
+
+        if (_expanded && !_widthAnimating && now >= _collapseAtMs)
+        {
+            BeginCollapse(now);
+        }
     }
 
-    private void OnExpandTimerTick(DispatcherQueueTimer sender, object args)
+    private void BeginExpand(long now)
     {
-        sender.Stop();
-        if (!_shown || _collapsing) return;
-        BeginExpand();
-    }
-
-    private void BeginExpand()
-    {
-        if (!_shown) return;
         _expanding = true;
         _expanded = false;
         TextHost.Visibility = Visibility.Visible;
-        var target = MeasureTargetWidth();
-        TextHost.Opacity = 0;
-        AnimateTextIn();
+        TextHost.Opacity = 1;
 
-        _animDone = () =>
+        var target = MeasureTargetWidth();
+        StartWidthAnimation(_currentWidth, target, ExpandDurationMs, now);
+
+        if (_sticky)
         {
-            if (!_shown) return;
-            _expanding = false;
-            _expanded = true;
-            if (_sticky)
-            {
-                CancelCollapse();
-            }
-            else
-            {
-                ScheduleCollapse(4.2);
-            }
-        };
-        StartWidthAnimation(CollapsedWidthDip, target, 430);
+            _collapseAtMs = long.MaxValue;
+        }
+        else if (_collapseAtMs == long.MaxValue || _collapseAtMs < now)
+        {
+            _collapseAtMs = now + ExpandDurationMs + (long)(_holdSeconds * 1000);
+        }
     }
 
-    private void AnimateTextIn()
+    private void StartWidthAnimation(double from, double to, int durationMs, long now)
     {
-        try
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(TextHost);
-            var compositor = visual.Compositor;
-            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
-            var opacity = compositor.CreateScalarKeyFrameAnimation();
-            opacity.DelayTime = TimeSpan.FromMilliseconds(150);
-            opacity.InsertKeyFrame(0f, 0f);
-            opacity.InsertKeyFrame(1f, 1f, ease);
-            opacity.Duration = TimeSpan.FromMilliseconds(260);
-            visual.StartAnimation("Opacity", opacity);
-
-            visual.Offset = new Vector3(-8, 0, 0);
-            var offset = compositor.CreateVector3KeyFrameAnimation();
-            offset.DelayTime = TimeSpan.FromMilliseconds(100);
-            offset.InsertKeyFrame(0f, new Vector3(-8, 0, 0));
-            offset.InsertKeyFrame(1f, Vector3.Zero, ease);
-            offset.Duration = TimeSpan.FromMilliseconds(300);
-            visual.StartAnimation("Offset", offset);
-        }
-        catch
-        {
-            // 忽略
-        }
+        _widthFrom = from;
+        _widthTo = to;
+        _widthAnimStartMs = now;
+        _widthAnimMs = Math.Max(60, durationMs);
+        _widthAnimating = true;
     }
 
     private double MeasureTargetWidth()
@@ -289,7 +345,6 @@ public sealed partial class FluidCloudWindow : Window
         try
         {
             TextHost.Visibility = Visibility.Visible;
-            var previousOpacity = TextHost.Opacity;
             TextHost.Measure(new Windows.Foundation.Size(double.PositiveInfinity, HeightDip));
             var textWidth = TextHost.DesiredSize.Width;
             var target = 44 + 2 + textWidth + 14;
@@ -299,50 +354,6 @@ public sealed partial class FluidCloudWindow : Window
         {
             var estimate = 44 + _eventName.Length * 13.5 + _content.Length * 12.5 + 42;
             return Math.Clamp(estimate, 128, 560);
-        }
-    }
-
-    private void StartWidthAnimation(double from, double to, int durationMs)
-    {
-        _widthTimer?.Stop();
-        _widthTimer ??= Queue.CreateTimer();
-        _widthTimer.Interval = TimeSpan.FromMilliseconds(15);
-        _widthTimer.IsRepeating = true;
-        _widthTimer.Tick -= OnWidthTick;
-        _widthTimer.Tick += OnWidthTick;
-        _animFrom = from;
-        _animTo = to;
-        _animStartMs = Environment.TickCount64;
-        _animDurationMs = Math.Max(60, durationMs);
-        _widthTimer.Start();
-    }
-
-    private void OnWidthTick(DispatcherQueueTimer sender, object args)
-    {
-        if (!_shown)
-        {
-            sender.Stop();
-            return;
-        }
-
-        var raw = Math.Clamp((Environment.TickCount64 - _animStartMs) / (double)_animDurationMs, 0.0, 1.0);
-        // easeOutBack：末端轻微回弹，展开更有弹性
-        const double c1 = 1.22;
-        const double c3 = c1 + 1.0;
-        var t = raw - 1.0;
-        var eased = 1.0 + c3 * t * t * t + c1 * t * t;
-        var width = _animFrom + (_animTo - _animFrom) * eased;
-        _currentWidth = width;
-        ApplyBounds(width);
-
-        if (raw >= 1.0)
-        {
-            sender.Stop();
-            _currentWidth = _animTo;
-            ApplyBounds(_animTo);
-            var done = _animDone;
-            _animDone = null;
-            done?.Invoke();
         }
     }
 
@@ -366,83 +377,36 @@ public sealed partial class FluidCloudWindow : Window
         }
     }
 
-    private void ScheduleCollapse(double delaySeconds)
+    private void BeginCollapse(long now)
     {
-        if (_sticky) return;
-        _collapseTimer?.Stop();
-        _collapseTimer ??= Queue.CreateTimer();
-        _collapseTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.6, delaySeconds));
-        _collapseTimer.IsRepeating = false;
-        _collapseTimer.Tick -= OnCollapseTimerTick;
-        _collapseTimer.Tick += OnCollapseTimerTick;
-        _collapseTimer.Start();
-    }
-
-    private void CancelCollapse()
-    {
-        try { _collapseTimer?.Stop(); } catch { }
-    }
-
-    private void OnCollapseTimerTick(DispatcherQueueTimer sender, object args)
-    {
-        sender.Stop();
-        if (!_shown || _sticky) return;
-        BeginCollapse();
-    }
-
-    private void BeginCollapse()
-    {
-        if (!_shown || _collapsing) return;
         _collapsing = true;
         _expanding = false;
         _expanded = false;
-        try
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(Root);
-            var compositor = visual.Compositor;
-            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(0.7f, 0.2f));
-
-            var offset = compositor.CreateVector3KeyFrameAnimation();
-            offset.InsertKeyFrame(0f, Vector3.Zero);
-            offset.InsertKeyFrame(1f, new Vector3(0, -66, 0), ease);
-            offset.Duration = TimeSpan.FromMilliseconds(240);
-            visual.StartAnimation("Offset", offset);
-
-            var opacity = compositor.CreateScalarKeyFrameAnimation();
-            opacity.InsertKeyFrame(0f, 1f);
-            opacity.InsertKeyFrame(0.65f, 0.85f, ease);
-            opacity.InsertKeyFrame(1f, 0f, ease);
-            opacity.Duration = TimeSpan.FromMilliseconds(240);
-            visual.StartAnimation("Opacity", opacity);
-        }
-        catch
-        {
-            // 忽略
-        }
-
-        _hideTimer?.Stop();
-        _hideTimer ??= Queue.CreateTimer();
-        _hideTimer.Interval = TimeSpan.FromMilliseconds(250);
-        _hideTimer.IsRepeating = false;
-        _hideTimer.Tick -= OnHideTimerTick;
-        _hideTimer.Tick += OnHideTimerTick;
-        _hideTimer.Start();
+        _widthAnimating = false;
+        _collapseAnimStartMs = now;
     }
 
-    private void OnHideTimerTick(DispatcherQueueTimer sender, object args)
+    private void HideNow()
     {
-        sender.Stop();
-        if (!_collapsing) return;
-        _collapsing = false;
+        StopTick();
         _shown = false;
+        _collapsing = false;
         _expanded = false;
         _expanding = false;
-        _expandTimer?.Stop();
-        _widthTimer?.Stop();
-        _collapseTimer?.Stop();
+        _widthAnimating = false;
+        _sticky = false;
+        _collapseAtMs = long.MaxValue;
         try { AppWindow.Hide(); } catch { }
         ResetRootVisual();
         TextHost.Visibility = Visibility.Collapsed;
+        TextHost.Opacity = 0;
         _currentWidth = CollapsedWidthDip;
+    }
+
+    private void StopTick()
+    {
+        if (!_tickRunning) return;
+        _tickRunning = false;
+        try { _tick.Stop(); } catch { }
     }
 }

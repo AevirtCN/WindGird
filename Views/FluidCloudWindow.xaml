@@ -42,7 +42,7 @@
                             Orientation="Horizontal"
                             VerticalAlignment="Center"
                             Margin="2,0,14,0"
-                            Opacity="0"
+                            Opacity="1"
                             Visibility="Collapsed">
                     <TextBlock x:Name="EventText"
                                FontFamily="Microsoft YaHei UI"

@@ -45,9 +45,12 @@ public sealed class NotificationGroupView : Grid
     private readonly SolidColorBrush _accentBrush;
     private AppNotification? _item;
     private bool _exiting;
+    private bool _solo;
+    private int _itemCount;
 
     public NotificationCategory Category => _category;
-    public double ViewHeight => TopPeek + _cardHeight;
+    public int ItemCount => _itemCount;
+    public double ViewHeight => _solo ? _cardHeight : TopPeek + _cardHeight;
     public string SortKey => _category switch
     {
         NotificationCategory.Prompt => "0",
@@ -88,8 +91,8 @@ public sealed class NotificationGroupView : Grid
         {
             CornerRadius = new CornerRadius(18),
             BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(Color.FromArgb(92, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(150, 255, 255, 255)),
+            Background = new SolidColorBrush(Color.FromArgb(132, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(185, 255, 255, 255)),
         };
         _cardLayer.Children.Add(_card);
 
@@ -304,6 +307,7 @@ public sealed class NotificationGroupView : Grid
     {
         if (_exiting) return;
         var count = group.Items.Count;
+        _itemCount = count;
         var top = group.Top;
         if (top is null) return;
 
@@ -359,6 +363,23 @@ public sealed class NotificationGroupView : Grid
         }
     }
 
+    public void SetSolo(bool solo)
+    {
+        if (_solo == solo) return;
+        _solo = solo;
+        Height = ViewHeight;
+        _cardLayer.Margin = new Thickness(0, solo ? 0 : TopPeek, 0, 0);
+        try
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(_cardLayer);
+            visual.CenterPoint = new Vector3((float)ViewWidth / 2f, (float)(_cardHeight / 2f), 0);
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
+
     public void PlayEnter()
     {
         var visual = ElementCompositionPreview.GetElementVisual(_cardLayer);
@@ -391,6 +412,7 @@ public sealed class NotificationGroupView : Grid
     {
         if (_exiting) return;
         _item = group.Top;
+        _itemCount = group.Items.Count;
         if (_item is null) return;
         _titleText.Text = _item.Title;
         _bodyText.Text = _item.Body;
@@ -502,12 +524,12 @@ public sealed class NotificationGroupView : Grid
         }
     }
 
-    private static void AnimateScale(UIElement element, float from, float to, int ms)
+    private void AnimateScale(UIElement element, float from, float to, int ms)
     {
         try
         {
             var visual = ElementCompositionPreview.GetElementVisual(element);
-            visual.CenterPoint = new Vector3((float)ViewWidth / 2f, 80f, 0);
+            visual.CenterPoint = new Vector3((float)ViewWidth / 2f, (float)(_cardHeight / 2f), 0);
             var anim = visual.Compositor.CreateVector3KeyFrameAnimation();
             var ease = visual.Compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
             anim.InsertKeyFrame(0f, new Vector3(from, from, 1f));

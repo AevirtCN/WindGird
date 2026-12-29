@@ -28,6 +28,7 @@ public sealed partial class ScanViewModel : ObservableObject
     private ScanProgress? _latestProgress;
     private int _pumpQueued;
     private int _scanTotalFiles;
+    private bool _scanFluidFinalized;
 
     public ObservableCollection<FindingItem> Findings { get; } = [];
     public ObservableCollection<LogItem> Logs { get; } = [];
@@ -631,6 +632,7 @@ public sealed partial class ScanViewModel : ObservableObject
         LogCountText = "0 条";
         ProgressPercent = 0;
         _scanTotalFiles = 0;
+        _scanFluidFinalized = false;
         FluidCloudService.Update("扫描", "正在准备…", "info", sticky: true);
         IsProgressIndeterminate = true;
         ProgressStage = "正在准备…";
@@ -680,7 +682,8 @@ public sealed partial class ScanViewModel : ObservableObject
             sw.Stop();
             IsScanning = false;
             HasFinished = true;
-            FluidCloudService.Update("扫描", $"已取消（{ScannedCountText.Replace(" / ", "/")}）", "warning", sticky: false, holdSeconds: 3.5);
+            _scanFluidFinalized = true;
+            FluidCloudService.Update("扫描", $"已取消（{ScannedCountText.Replace(" / ", "/")}）", "warning", sticky: false, holdSeconds: 3.0);
             ProgressStage = "扫描已取消";
             SummaryTitle = "扫描已取消";
             SummaryDetail = "已保留取消前的结果。";
@@ -708,6 +711,10 @@ public sealed partial class ScanViewModel : ObservableObject
         {
             FlushPendingUi();
             IsScanning = false;
+            if (!_scanFluidFinalized)
+            {
+                FluidCloudService.Update("扫描", "扫描已结束", "warning", sticky: false, holdSeconds: 3.0);
+            }
             _runningTask = null;
         }
     }
@@ -846,11 +853,12 @@ public sealed partial class ScanViewModel : ObservableObject
     {
         IsScanning = false;
         HasFinished = true;
+        _scanFluidFinalized = true;
         var totalFiles = Math.Max(_scanTotalFiles, s.FilesScanned);
         FluidCloudService.Update("扫描",
             s.Canceled ? $"已取消（{s.FilesScanned}/{totalFiles}）" : $"已完成（{s.FilesScanned}/{totalFiles}）",
             s.Canceled ? "warning" : s.Malicious > 0 ? "danger" : "clean",
-            sticky: false, holdSeconds: 4.5);
+            sticky: false, holdSeconds: 3.0);
         IsProgressIndeterminate = false;
         ProgressPercent = s.Canceled ? ProgressPercent : 100;
         ProgressStage = s.Canceled ? "扫描已取消" : "扫描完成";
