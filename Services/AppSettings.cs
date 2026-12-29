@@ -288,11 +288,11 @@ public static class AppSettings
         c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);
         c.SandboxTimeoutSeconds = WgCompat.Clamp(c.SandboxTimeoutSeconds, 2, 20);
 
-        c.BackgroundOpacity = double.IsNaN(c.BackgroundOpacity) ? 75 : Math.Clamp(c.BackgroundOpacity, 0, 100);
-        c.FrostIntensity = double.IsNaN(c.FrostIntensity) ? 30 : Math.Clamp(c.FrostIntensity, 0, 100);
-        c.GlassOpacity = double.IsNaN(c.GlassOpacity) ? 65 : Math.Clamp(c.GlassOpacity, 0, 100);
-        c.GlassCornerRadius = double.IsNaN(c.GlassCornerRadius) ? 12 : Math.Clamp(c.GlassCornerRadius, 0, 32);
-        c.OtherCornerRadius = double.IsNaN(c.OtherCornerRadius) ? 12 : Math.Clamp(c.OtherCornerRadius, 0, 32);
+        c.BackgroundOpacity = double.IsNaN(c.BackgroundOpacity) ? 75 : WgCompat.Clamp(c.BackgroundOpacity, 0, 100);
+        c.FrostIntensity = double.IsNaN(c.FrostIntensity) ? 30 : WgCompat.Clamp(c.FrostIntensity, 0, 100);
+        c.GlassOpacity = double.IsNaN(c.GlassOpacity) ? 65 : WgCompat.Clamp(c.GlassOpacity, 0, 100);
+        c.GlassCornerRadius = double.IsNaN(c.GlassCornerRadius) ? 12 : WgCompat.Clamp(c.GlassCornerRadius, 0, 32);
+        c.OtherCornerRadius = double.IsNaN(c.OtherCornerRadius) ? 12 : WgCompat.Clamp(c.OtherCornerRadius, 0, 32);
 
         if (c.UpdateMode is not ("auto" or "prompt" or "off"))
         {
