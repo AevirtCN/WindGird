@@ -1,12 +1,12 @@
-# WindGird Plus 1.4.0
+# WindGird Plus 1.4.1
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.4.0
+## Release notes — V1.4.1
 
-V1.4.0 fixes the low-end all-in-one freeze when dragging the frost slider by splitting frost updates from layout updates, debouncing Acrylic updates until the drag pauses, and skipping redundant visual-tree walks. It adds a silent ClassIsland integration plugin with local file-bridge modes (auto, use ClassIsland notifications, hide ClassIsland while WindGird fluid cloud is shown then restore, off) and an Edge Manifest V3 download interception extension backed by a loopback-only pre-scan service on 127.0.0.1:18765. Version numbers are unified at `1.4.0`.
+V1.4.1 removes the ClassIsland takeover modes entirely: the plugin installer, file bridge, notification takeover and window-hiding logic are gone, so ClassIsland is never modified or hidden. Instead, when the ClassIsland top bar is detected, WindGird's own fluid cloud moves below it with an 8 px gap; this can be turned off in Settings. The V1.4.0 frost-slider freeze fix and Edge download interception extension remain. Version numbers are unified at `1.4.1`.
 
 ## Previous release — V1.3.8
 

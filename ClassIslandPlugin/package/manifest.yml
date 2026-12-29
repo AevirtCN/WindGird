@@ -1,8 +1,0 @@
-id: windgird.classisland
-name: WindGird 联动
-description: 在 ClassIsland 中显示 WindGird 的扫描、拦截与隔离动态；支持隐藏 ClassIsland 后由 WindGird 流体云接管并在结束后恢复。
-entranceAssembly: "WindGird.ClassIsland.dll"
-url: https://github.com/AevirtCN/WindGird
-apiVersion: 2.0.0.0
-version: 1.0.0.0
-author: AevirtCN

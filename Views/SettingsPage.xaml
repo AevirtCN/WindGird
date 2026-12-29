@@ -501,19 +501,10 @@
                                   OffContent="已关闭：需要手动启动"
                                   IsOn="{x:Bind ViewModel.StartWithWindows, Mode=TwoWay}" />
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="ClassIsland 协作（流体云 / 提醒联动）" FontSize="13" FontWeight="SemiBold" />
-                        <ComboBox HorizontalAlignment="Stretch"
-                                  SelectedIndex="{x:Bind ViewModel.ClassIslandModeIndex, Mode=TwoWay}">
-                            <ComboBoxItem Content="自动适配（推荐）" />
-                            <ComboBoxItem Content="用 ClassIsland 显示动态，替代流体云" />
-                            <ComboBoxItem Content="隐藏 ClassIsland 后显示流体云，结束后恢复" />
-                            <ComboBoxItem Content="关闭 ClassIsland 协作" />
-                        </ComboBox>
-                        <TextBlock Text="{x:Bind ViewModel.ClassIslandModeDescription, Mode=OneWay}"
-                                   FontSize="11" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    </StackPanel>
+                    <ToggleSwitch Header="自动避让 ClassIsland 顶栏"
+                                  OnContent="检测到 ClassIsland 顶部主栏时，流体云自动下移到它下方，不接管、不隐藏 CI"
+                                  OffContent="已关闭：流体云始终显示在屏幕最顶部"
+                                  IsOn="{x:Bind ViewModel.AvoidClassIslandOverlap, Mode=TwoWay}" />
 
                     <StackPanel Spacing="4">
                         <TextBlock Text="Edge 下载拦截扩展" FontSize="13" FontWeight="SemiBold" />
@@ -574,7 +565,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.4.0（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.4.1（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

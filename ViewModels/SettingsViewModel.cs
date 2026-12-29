@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml;
 using WindGird.UI.Models;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Engine;
-using WindGird.UI.Services.Integrations;
 using WindGird.UI.Services.Pe;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Security;
@@ -317,27 +316,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     };
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ClassIslandModeDescription))]
-    private int classIslandModeIndex;
-
-    public string ClassIslandModeDescription => ClassIslandModeIndex switch
-    {
-        1 => "用 ClassIsland 提醒显示 WindGird 的扫描进度、拦截与隔离动态，不再弹出原生流体云（需要 ClassIsland 正在运行且插件已加载）。",
-        2 => "WindGird 显示原生流体云期间，临时隐藏 ClassIsland 主界面；流体云收起后自动恢复 ClassIsland。",
-        3 => "关闭 ClassIsland 协作，只使用 WindGird 自己的流体云与通知。",
-        _ => "自动适配：检测到 ClassIsland 插件在线时用它显示动态，否则自动回退到 WindGird 流体云。插件会随程序静默安装到本机 ClassIsland。"
-    };
-
-    partial void OnClassIslandModeIndexChanged(int value)
-    {
-        if (_loading) return;
-        try
-        {
-            AppSettings.Current.ClassIslandMode = ClassIslandBridge.ModeFromIndex(value);
-            ClassIslandBridge.OnModeChanged();
-        }
-        catch { }
-    }
+    private bool avoidClassIslandOverlap = true;
 
     private bool _loading;
 
@@ -493,7 +472,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             OtherCornerRadius = c.OtherCornerRadius;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
             StartWithWindows = c.StartWithWindows;
-            ClassIslandModeIndex = ClassIslandBridge.ModeIndex;
+            AvoidClassIslandOverlap = c.AvoidClassIslandOverlap;
             UpdateModeIndex = string.Equals(c.UpdateMode, "prompt", StringComparison.OrdinalIgnoreCase)
                 ? 1
                 : string.Equals(c.UpdateMode, "off", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
@@ -629,7 +608,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.GlassCornerRadius = GlassCornerRadius;
         c.OtherCornerRadius = OtherCornerRadius;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
-        c.ClassIslandMode = ClassIslandBridge.ModeFromIndex(ClassIslandModeIndex);
+        c.AvoidClassIslandOverlap = AvoidClassIslandOverlap;
         c.StartWithWindows = StartWithWindows;
         c.UpdateMode = UpdateModeIndex switch
         {
@@ -660,7 +639,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 浏览器下载防护即时启停
         if (c.BrowserDownloadGuardEnabled) Services.Browser.BrowserDownloadGuard.Instance.Start();
         else Services.Browser.BrowserDownloadGuard.Instance.Stop();
-        try { ClassIslandBridge.OnModeChanged(); } catch { }
 
         try { StartupRegistration.Apply(c.StartWithWindows); }
         catch (Exception ex) { ShowStatus($"开机自启设置失败：{ex.Message}", true); }

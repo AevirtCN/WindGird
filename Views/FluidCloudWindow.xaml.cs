@@ -50,6 +50,8 @@ public sealed partial class FluidCloudWindow : Window
     private string _eventName = "";
     private string _content = "";
     private NotificationKind _kind = NotificationKind.Info;
+    private double _ciOffsetDip;
+    private long _lastOverlapCheckMs;
 
     public FluidCloudWindow()
     {
@@ -287,6 +289,18 @@ public sealed partial class FluidCloudWindow : Window
             return;
         }
 
+        // ClassIsland 顶栏出现/消失/换位置后，最多 1 秒内重新对齐流体云纵向位置。
+        if (now - _lastOverlapCheckMs >= 1000)
+        {
+            _lastOverlapCheckMs = now;
+            var before = _ciOffsetDip;
+            ApplyBounds(_currentWidth);
+            if (Math.Abs(before - _ciOffsetDip) > 0.5)
+            {
+                // 位置已在 ApplyBounds 中更新
+            }
+        }
+
         if (_collapsing)
         {
             var raw = Math.Clamp((now - _collapseAnimStartMs) / (double)CollapseDurationMs, 0.0, 1.0);
@@ -402,7 +416,36 @@ public sealed partial class FluidCloudWindow : Window
             var heightPx = Math.Max(1, (int)Math.Round(HeightDip * scale));
             var work = WindowChrome.WorkArea(this);
             var x = work.X + (work.Width - widthPx) / 2;
-            var y = work.Y + (int)Math.Round(TopMarginDip * scale);
+
+            // 与 ClassIsland 共存：不接管、不隐藏 CI，只在它的顶部主栏占据屏幕顶端时把流体云下移到其下方。
+            if (AppSettings.Current.AvoidClassIslandOverlap)
+            {
+                var ci = ClassIslandOverlayDetector.GetTopBarRect();
+                if (ci is not null)
+                {
+                    var ciTopInWork = (ci.Value.Top - work.Y) / scale;
+                    var ciBottomInWork = (ci.Value.Bottom - work.Y) / scale;
+                    // 只避让贴近屏幕顶部的横条；若 CI 被拖到窗口中部，不跟随。
+                    if (ciTopInWork >= -8 && ciTopInWork <= 140 && ciBottomInWork > 0)
+                    {
+                        _ciOffsetDip = Math.Clamp(ciBottomInWork + 8.0, TopMarginDip, 260);
+                    }
+                    else
+                    {
+                        _ciOffsetDip = TopMarginDip;
+                    }
+                }
+                else
+                {
+                    _ciOffsetDip = TopMarginDip;
+                }
+            }
+            else
+            {
+                _ciOffsetDip = TopMarginDip;
+            }
+
+            var y = work.Y + (int)Math.Round(_ciOffsetDip * scale);
             var rect = new Windows.Graphics.RectInt32(x, y, widthPx, heightPx);
             var radiusPx = (int)Math.Round(_radiusDip * scale);
             WindowChrome.SetBounds(this, rect, radiusPx, updateRegion: !WindowChrome.SupportsDwmRounding);
@@ -411,29 +454,6 @@ public sealed partial class FluidCloudWindow : Window
         {
             // 忽略
         }
-    }
-
-    /// <summary>切换到“用 ClassIsland 显示”时立即收起原生流体云，不触发隐藏回调。</summary>
-    public void HideForCiTakeover()
-    {
-        if (!_shown) return;
-        try
-        {
-            StopTick();
-            _shown = false;
-            _collapsing = false;
-            _expanded = false;
-            _expanding = false;
-            _widthAnimating = false;
-            _sticky = false;
-            _collapseAtMs = long.MaxValue;
-            AppWindow.Hide();
-            ResetRootVisual();
-            TextHost.Visibility = Visibility.Collapsed;
-            TextHost.Opacity = 0;
-            _currentWidth = CollapsedWidthDip;
-        }
-        catch { }
     }
 
     private void BeginCollapse(long now)
