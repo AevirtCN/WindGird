@@ -14,6 +14,12 @@ public static class GlassTheme
 {
     public static event Action? Changed;
 
+    /// <summary>
+    /// 仅磨砂强度发生变化时触发。旧机器上系统 Acrylic 的每次写入都会触发 DWM 重新合成，
+    /// 因此与背景/圆角/玻璃透明度分离，设置页可以单独做低频率刷新，避免整棵可视树重排。
+    /// </summary>
+    public static event Action? FrostChanged;
+
     public static double BackgroundOpacity => Clamp(AppSettings.Current.BackgroundOpacity, 0, 100);
     public static double FrostIntensity => Clamp(AppSettings.Current.FrostIntensity, 0, 100);
     public static double GlassOpacity => Clamp(AppSettings.Current.GlassOpacity, 0, 100);
@@ -53,6 +59,12 @@ public static class GlassTheme
         }
 
         try { Changed?.Invoke(); } catch { }
+    }
+
+    /// <summary>只刷新系统磨砂强度，不重写资源、不遍历可视树。</summary>
+    public static void ApplyFrost()
+    {
+        try { FrostChanged?.Invoke(); } catch { }
     }
 
     private static void SetBrushColor(ResourceDictionary res, string key, byte alpha)

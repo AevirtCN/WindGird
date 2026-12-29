@@ -279,6 +279,40 @@ public sealed partial class SettingsPage : Page
         await dialog.ShowAsync();
     }
 
+    private void OpenEdgeExtensionFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Services.Browser.EdgeBridgeServer.DeployExtensionFiles();
+            var dir = Path.Combine(AppSettings.DataDirectory, "EdgeExtension");
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ShowStatusForError($"打开扩展目录失败：{ex.Message}");
+        }
+    }
+
+    private void OpenEdgeExtensionsPage_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = "edge://extensions", UseShellExecute = true });
+        }
+        catch
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = "msedge.exe", Arguments = "edge://extensions", UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                ViewModel.ShowStatusForError($"打开 Edge 扩展页失败：{ex.Message}");
+            }
+        }
+    }
+
     private async void UninstallButton_Click(object sender, RoutedEventArgs e)
     {
         var script = Path.Combine(AppContext.BaseDirectory, "Assets", "uninstall.ps1");

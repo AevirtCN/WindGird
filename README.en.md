@@ -1,12 +1,12 @@
-# WindGird Plus 1.3.9
+# WindGird Plus 1.4.0
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.3.9
+## Release notes — V1.4.0
 
-V1.3.9 fixes the manual update flow: in auto mode, clicking "Check for updates" now immediately downloads, verifies the pinned publisher signature and launches the installer instead of waiting for the 5-minute background timer. The human-verification gate window is now double-buffered in a GDI memory bitmap and only touches foreground/z-order when focus is actually lost, eliminating full-window flicker while typing or waiting. Scanning now uses a two-stage pipeline: enumerate all target files once, batch-prefilter trusted publisher signatures into an exclusion list, then analyze only the remaining files; directory enumeration is a single pass, per-file signature audit writes are removed, and the incremental cache is no longer invalidated when switching light/balanced/deep strength. Startup registration now resolves the installed executable robustly for both standard and development editions, clears Windows StartupApproved disable flags, verifies the written value and self-heals on every normal launch; the uninstaller also removes it. OTA checks both Gitee and GitHub and picks the highest available release, and vulnerable dependencies were updated (`System.Security.Cryptography.Pkcs` 8.0.2, `System.Text.Json` 8.0.6). Version numbers are unified at `1.3.9`.
+V1.4.0 fixes the low-end all-in-one freeze when dragging the frost slider by splitting frost updates from layout updates, debouncing Acrylic updates until the drag pauses, and skipping redundant visual-tree walks. It adds a silent ClassIsland integration plugin with local file-bridge modes (auto, use ClassIsland notifications, hide ClassIsland while WindGird fluid cloud is shown then restore, off) and an Edge Manifest V3 download interception extension backed by a loopback-only pre-scan service on 127.0.0.1:18765. Version numbers are unified at `1.4.0`.
 
 ## Previous release — V1.3.8
 

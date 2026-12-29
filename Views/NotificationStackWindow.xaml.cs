@@ -49,13 +49,13 @@ public sealed partial class NotificationStackWindow : Window
             // 忽略
         }
         GlassTheme.Changed += OnGlassThemeChanged;
+        GlassTheme.FrostChanged += OnGlassFrostChanged;
     }
 
     private void OnGlassThemeChanged()
     {
         try
         {
-            _glass?.UpdateFrost();
             Shell.CornerRadius = new CornerRadius(GlassTheme.Other(24));
             Glow.CornerRadius = new CornerRadius(GlassTheme.Other(24));
         }
@@ -63,6 +63,11 @@ public sealed partial class NotificationStackWindow : Window
         {
             // 忽略
         }
+    }
+
+    private void OnGlassFrostChanged()
+    {
+        try { _glass?.UpdateFrost(); } catch { }
     }
 
     private void ApplyShell()

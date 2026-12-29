@@ -93,6 +93,15 @@ public sealed class AppSettingsData
     /// <summary>浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）。</summary>
     public bool BrowserDownloadGuardEnabled { get; set; } = true;
 
+    /// <summary>
+    /// V1.4.0 ClassIsland 协作模式：
+    /// auto = 本机装有 ClassIsland 且插件在线时用 CI 提醒替代流体云，否则使用流体云；
+    /// use_ci = 强制用 ClassIsland 显示 WindGird 动态；
+    /// hide_ci = WindGird 显示流体云期间临时隐藏 ClassIsland，结束后恢复；
+    /// off = 不协作。
+    /// </summary>
+    public string ClassIslandMode { get; set; } = "auto";
+
     /// <summary>V1.1.5：开机自动启动 WindGird（当前用户 Run 项，无需管理员）。</summary>
     public bool StartWithWindows { get; set; } = true;
 
@@ -301,6 +310,14 @@ public static class AppSettings
 
         c.AutoCheckUpdates = !string.Equals(c.UpdateMode, "off", StringComparison.OrdinalIgnoreCase);
         c.UpdateCheckIntervalMinutes = WgCompat.Clamp(c.UpdateCheckIntervalMinutes, 1, 1440);
+
+        c.ClassIslandMode = (c.ClassIslandMode ?? "auto").Trim().ToLowerInvariant() switch
+        {
+            "use_ci" => "use_ci",
+            "hide_ci" => "hide_ci",
+            "off" => "off",
+            _ => "auto"
+        };
 
         if (c.PreferredUploadProvider is not ("github" or "gitee"))
         {

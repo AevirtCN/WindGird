@@ -54,6 +54,10 @@ public sealed partial class MainWindow : Window
             DispatcherQueue.TryEnqueue(() => GlassTheme.ApplyToTree(RootGrid));
         };
         GlassTheme.Changed += OnGlassThemeChanged;
+        GlassTheme.FrostChanged += OnGlassFrostChanged;
+        _appliedBackgroundOpacity = GlassTheme.BackgroundOpacity;
+        _appliedGlassRadius = GlassTheme.GlassCornerRadius;
+        _appliedOtherRadius = GlassTheme.OtherCornerRadius;
         _glassDark = dark;
 
         if (AppSettings.Current.LiquidGlassEnabled)
@@ -70,6 +74,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             GlassTheme.Changed -= OnGlassThemeChanged;
+            GlassTheme.FrostChanged -= OnGlassFrostChanged;
             _glowTimer?.Stop();
             _glass?.Dispose();
             _glass = null;
@@ -77,20 +82,39 @@ public sealed partial class MainWindow : Window
     }
 
     private bool _glassDark;
+    private double _appliedBackgroundOpacity;
+    private double _appliedGlassRadius;
+    private double _appliedOtherRadius;
 
     private void OnGlassThemeChanged()
     {
         try
         {
-            var dark = RootGrid.ActualTheme == ElementTheme.Dark;
-            RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark, GlassTheme.BackgroundOpacity));
-            _glass?.UpdateFrost();
-            GlassTheme.ApplyToTree(RootGrid);
+            if (Math.Abs(_appliedBackgroundOpacity - GlassTheme.BackgroundOpacity) > 0.01)
+            {
+                _appliedBackgroundOpacity = GlassTheme.BackgroundOpacity;
+                var dark = RootGrid.ActualTheme == ElementTheme.Dark;
+                RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark, _appliedBackgroundOpacity));
+            }
+
+            // 只有圆角发生变化时才遍历可视树；只拖玻璃透明度时资源画刷会原地更新，不再整树重设圆角。
+            if (Math.Abs(_appliedGlassRadius - GlassTheme.GlassCornerRadius) > 0.01 ||
+                Math.Abs(_appliedOtherRadius - GlassTheme.OtherCornerRadius) > 0.01)
+            {
+                _appliedGlassRadius = GlassTheme.GlassCornerRadius;
+                _appliedOtherRadius = GlassTheme.OtherCornerRadius;
+                GlassTheme.ApplyToTree(RootGrid);
+            }
         }
         catch
         {
             // 忽略实时刷新中的临时异常
         }
+    }
+
+    private void OnGlassFrostChanged()
+    {
+        try { _glass?.UpdateFrost(); } catch { }
     }
 
     private static bool ResolveDarkTheme()

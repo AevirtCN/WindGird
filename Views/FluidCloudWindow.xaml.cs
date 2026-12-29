@@ -61,6 +61,7 @@ public sealed partial class FluidCloudWindow : Window
         _tick.Tick += OnTick;
         ApplyAppearance();
         GlassTheme.Changed += OnGlassThemeChanged;
+        GlassTheme.FrostChanged += OnGlassFrostChanged;
     }
 
     private void OnGlassThemeChanged()
@@ -70,6 +71,11 @@ public sealed partial class FluidCloudWindow : Window
         {
             ApplyBounds(_currentWidth);
         }
+    }
+
+    private void OnGlassFrostChanged()
+    {
+        try { _glass?.UpdateFrost(); } catch { }
     }
 
     private void ApplyAppearance()
@@ -85,7 +91,6 @@ public sealed partial class FluidCloudWindow : Window
         brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(166), 255, 255, 255), Offset = 0.6 });
         brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(140), 255, 255, 255), Offset = 1 });
         Pill.Background = brush;
-        _glass?.UpdateFrost();
     }
 
     public void Update(string eventName, string content, NotificationKind kind, bool sticky, double holdSeconds = 4.2)
@@ -408,6 +413,29 @@ public sealed partial class FluidCloudWindow : Window
         }
     }
 
+    /// <summary>切换到“用 ClassIsland 显示”时立即收起原生流体云，不触发隐藏回调。</summary>
+    public void HideForCiTakeover()
+    {
+        if (!_shown) return;
+        try
+        {
+            StopTick();
+            _shown = false;
+            _collapsing = false;
+            _expanded = false;
+            _expanding = false;
+            _widthAnimating = false;
+            _sticky = false;
+            _collapseAtMs = long.MaxValue;
+            AppWindow.Hide();
+            ResetRootVisual();
+            TextHost.Visibility = Visibility.Collapsed;
+            TextHost.Opacity = 0;
+            _currentWidth = CollapsedWidthDip;
+        }
+        catch { }
+    }
+
     private void BeginCollapse(long now)
     {
         _collapsing = true;
@@ -432,6 +460,7 @@ public sealed partial class FluidCloudWindow : Window
         TextHost.Visibility = Visibility.Collapsed;
         TextHost.Opacity = 0;
         _currentWidth = CollapsedWidthDip;
+        FluidCloudService.NotifyHidden();
     }
 
     private void StopTick()

@@ -22,7 +22,7 @@ public sealed class BrowserDownloadGuard
     private readonly BrowserUrlWatcher _watcher = new();
     private readonly ConcurrentDictionary<string, byte> _inFlight = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTime> _partialSeen = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _blocked = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _blocked = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _cts;
     private Task? _loop;
 
@@ -153,9 +153,53 @@ public sealed class BrowserDownloadGuard
 
     private async Task PrefetchAndScanAsync(string url, CancellationToken ct, string? partialPath = null)
     {
-        var fileName = Path.GetFileName(Uri.UnescapeDataString(new Uri(url).LocalPath));
-        if (string.IsNullOrWhiteSpace(fileName)) fileName = "download.bin";
-        foreach (var bad in Path.GetInvalidFileNameChars()) fileName = fileName.Replace(bad, '_');
+        var result = await ScanUrlForExtensionAsync(url, null, ct).ConfigureAwait(false);
+        if (result.Verdict == "malicious")
+        {
+            await CancelUrlDownloadsAsync(url, Path.GetFileName(new Uri(url).LocalPath),
+                result.FromBlocklist ? "链接命中阻断列表" : "预检恶意").ConfigureAwait(false);
+            if (result.FromBlocklist) return;
+        }
+        LastStatus = result.Verdict switch
+        {
+            "malicious" => $"已阻断：{result.FileName}",
+            "suspicious" => $"预检可疑：{result.FileName}",
+            "clean" => $"预检通过：{result.FileName}",
+            _ => $"预检失败：{result.FileName}"
+        };
+        _ = partialPath;
+    }
+
+    public sealed class BrowserScanResult
+    {
+        public string Verdict { get; init; } = "clean";
+        public double Score { get; init; }
+        public string Reason { get; init; } = "";
+        public string FileName { get; init; } = "";
+        public bool FromBlocklist { get; init; }
+    }
+
+    /// <summary>
+    /// Edge 扩展通过本机回环接口调用：预取到沙箱、深度扫描并返回结论。
+    /// 恶意链接会被写入阻断列表、隔离样本并弹出通知；扩展收到 malicious 后取消浏览器下载。
+    /// </summary>
+    public async Task<BrowserScanResult> ScanUrlForExtensionAsync(string url, string? fileNameHint, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return new BrowserScanResult { Verdict = "clean", Reason = "unsupported-url" };
+        }
+        if (IsBlocked(url))
+        {
+            return new BrowserScanResult { Verdict = "malicious", Score = 1.0, Reason = "blocklist", FileName = SafeFileName(url, fileNameHint), FromBlocklist = true };
+        }
+        if (!AppSettings.Current.BrowserDownloadGuardEnabled)
+        {
+            return new BrowserScanResult { Verdict = "clean", Reason = "guard-disabled", FileName = SafeFileName(url, fileNameHint) };
+        }
+
+        var fileName = SafeFileName(url, fileNameHint);
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url))).ToLowerInvariant()[..16];
         var workDir = Path.Combine(SandboxRoot, key);
         var prefetchPath = Path.Combine(workDir, fileName);
@@ -165,7 +209,10 @@ public sealed class BrowserDownloadGuard
             Directory.CreateDirectory(workDir);
             LastStatus = $"64 线程预取：{fileName}";
             var length = await ParallelDownloader.DownloadAsync(url, prefetchPath, 64, null, ct).ConfigureAwait(false);
-            if (length <= 0) return;
+            if (length <= 0)
+            {
+                return new BrowserScanResult { Verdict = "error", Reason = "empty-or-download-failed", FileName = fileName };
+            }
 
             LastStatus = $"沙箱预检：{fileName}";
             var threshold = AppSettings.Current.MaliciousThreshold;
@@ -175,28 +222,26 @@ public sealed class BrowserDownloadGuard
             if (outcome.Verdict == "malicious")
             {
                 Block(url);
-                QuarantineEntry? entry = null;
-                try { entry = QuarantineStore.Quarantine(prefetchPath, outcome.Score, "浏览器下载提前检测"); } catch { }
-                await CancelUrlDownloadsAsync(url, fileName, $"预检恶意 {outcome.Score:0.0000}").ConfigureAwait(false);
+                try { QuarantineStore.Quarantine(prefetchPath, outcome.Score, "Edge 扩展下载拦截"); } catch { }
                 Interlocked.Increment(ref _blockedCount);
                 ToastCenter.Malicious(
                     "已阻断并取消浏览器下载",
                     $"{fileName} 在沙箱预检中判定为恶意（{outcome.Score:0.0000}），已取消浏览器下载并移入隔离区。",
                     "打开隔离区",
                     () => App.MainWindow?.NavigateTo("quarantine"));
+                return new BrowserScanResult { Verdict = "malicious", Score = outcome.Score, Reason = "scanner-malicious", FileName = fileName };
             }
-            else if (outcome.Verdict == "suspicious")
+            if (outcome.Verdict == "suspicious")
             {
                 ToastCenter.Warning("浏览器下载预检：可疑", $"{fileName} 未命中模型但被深度规则标为可疑，请谨慎运行。");
+                return new BrowserScanResult { Verdict = "suspicious", Score = outcome.Score, Reason = "scanner-suspicious", FileName = fileName };
             }
-            else
-            {
-                LastStatus = $"预检通过：{fileName}";
-            }
+            return new BrowserScanResult { Verdict = "clean", Score = outcome.Score, Reason = "ok", FileName = fileName };
         }
         catch (Exception ex)
         {
             AuditLog.Write("browser", "prefetch-failed", false, $"{url} {ex.Message}");
+            return new BrowserScanResult { Verdict = "error", Reason = ex.Message, FileName = fileName };
         }
         finally
         {
@@ -207,8 +252,24 @@ public sealed class BrowserDownloadGuard
             }
             catch { }
         }
+    }
 
-        _ = partialPath;
+    private static string SafeFileName(string url, string? hint)
+    {
+        string fileName;
+        if (!string.IsNullOrWhiteSpace(hint))
+        {
+            fileName = Path.GetFileName(hint);
+        }
+        else
+        {
+            try { fileName = Path.GetFileName(Uri.UnescapeDataString(new Uri(url).LocalPath)); }
+            catch { fileName = ""; }
+        }
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = "download.bin";
+        foreach (var bad in Path.GetInvalidFileNameChars()) fileName = fileName.Replace(bad, '_');
+        if (fileName.Length > 180) fileName = fileName[..180];
+        return fileName;
     }
 
     private async Task ScanLocalDownloadedFileAsync(string file, CancellationToken ct)
@@ -268,12 +329,12 @@ public sealed class BrowserDownloadGuard
         return ext is ".exe" or ".msi" or ".scr" or ".bat" or ".cmd" or ".ps1" or ".vbs" or ".js" or ".hta" or ".lnk" or ".com" or ".pif" or ".jar";
     }
 
-    public bool IsBlocked(string url) => _blocked.Contains(UrlKey(url));
+    public bool IsBlocked(string url) => _blocked.ContainsKey(UrlKey(url));
 
     public void Block(string url)
     {
         var key = UrlKey(url);
-        if (!_blocked.Add(key)) return;
+        if (!_blocked.TryAdd(key, 0)) return;
         try
         {
             Directory.CreateDirectory(AppSettings.DataDirectory);
@@ -289,7 +350,7 @@ public sealed class BrowserDownloadGuard
             if (!File.Exists(BlockFile)) return;
             foreach (var line in File.ReadAllLines(BlockFile))
             {
-                if (!string.IsNullOrWhiteSpace(line)) _blocked.Add(line.Trim());
+                if (!string.IsNullOrWhiteSpace(line)) _blocked.TryAdd(line.Trim(), 0);
             }
         }
         catch { }

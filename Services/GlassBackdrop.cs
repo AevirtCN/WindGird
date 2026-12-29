@@ -32,6 +32,7 @@ public sealed class GlassBackdrop : IDisposable
     private bool _dark;
     private bool _usingLegacy;
     private IntPtr _hwnd;
+    private float _appliedFrost = -1f;
 
     private GlassBackdrop(Window window)
     {
@@ -75,6 +76,7 @@ public sealed class GlassBackdrop : IDisposable
                 };
                 _controller.AddSystemBackdropTarget(_window.As<ICompositionSupportsSystemBackdrop>());
                 _controller.SetSystemBackdropConfiguration(_configuration);
+                _appliedFrost = frost;
                 return;
             }
         }
@@ -101,16 +103,24 @@ public sealed class GlassBackdrop : IDisposable
     public void UpdateFrost()
     {
         var frost = GlassTheme.FrostOpacity;
+        // 旧一体机的核显上，连续向 DWM 写入 Acrylic 参数会触发整窗反复重合成而卡死。
+        // 只有磨砂值真正发生变化且差值超过半个百分点时才提交给系统，并配合设置页的防抖使用。
+        if (_appliedFrost >= 0 && Math.Abs(frost - _appliedFrost) < 0.004f)
+        {
+            return;
+        }
         try
         {
             if (_controller is not null)
             {
+                _appliedFrost = frost;
                 _controller.TintOpacity = frost;
                 _controller.LuminosityOpacity = frost;
                 return;
             }
             if (_usingLegacy && _hwnd != IntPtr.Zero)
             {
+                _appliedFrost = frost;
                 ApplyLegacyAcrylic(_hwnd, _dark);
             }
         }
@@ -161,6 +171,8 @@ public sealed class GlassBackdrop : IDisposable
         try { _controller?.Dispose(); } catch { }
         _controller = null;
         _configuration = null;
+        _usingLegacy = false;
+        _appliedFrost = -1f;
     }
 
     [StructLayout(LayoutKind.Sequential)]

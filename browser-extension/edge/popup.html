@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { margin: 0; width: 300px; padding: 14px; font: 13px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif; color: #1f2937; background: #f8fafc; }
+    h1 { margin: 0 0 8px; font-size: 15px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; }
+    .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+    .dot.on { background: #16a34a; }
+    .dot.off { background: #dc2626; }
+    .hint { font-size: 11px; color: #64748b; margin-top: 8px; }
+    input { width: 16px; height: 16px; }
+  </style>
+</head>
+<body>
+  <h1>WindGird 下载防护</h1>
+  <div class="row">
+    <span>下载前预检</span>
+    <input id="enabled" type="checkbox" checked />
+  </div>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">正在检测 WindGird…</span></div>
+  <div class="hint">下载开始时暂停并交给本机 WindGird 沙箱预检；判定恶意后取消下载并隔离样本。仅访问 127.0.0.1 本机服务。</div>
+  <script src="popup.js"></script>
+</body>
+</html>

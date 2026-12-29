@@ -264,6 +264,17 @@ public partial class App : Application
         StartRealtimeGuard();
         StartFileTransactionGuard();
         Services.Browser.BrowserDownloadGuard.Instance.Start();
+        Services.Browser.EdgeBridgeServer.Start();
+        // V1.4.0：本机若安装过 ClassIsland，静默部署随包分发的 WindGird 插件；桥接状态复位，避免上次异常退出遗留隐藏状态。
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Services.Integrations.ClassIslandBridge.EnsurePluginInstalled();
+                Services.Integrations.ClassIslandBridge.OnModeChanged();
+            }
+            catch { }
+        });
         ToastCenter.Info("WindGird Plus 已启动", "实时防护、浏览器下载预检与 WPF 液态玻璃提示已就绪。", "clean");
         StartBackgroundUpdateCheck();
     }

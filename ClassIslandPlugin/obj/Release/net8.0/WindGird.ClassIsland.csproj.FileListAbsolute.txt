@@ -1,0 +1,17 @@
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.csproj.AssemblyReference.cache
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/Avalonia/Resources.Inputs.cache
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.GeneratedMSBuildEditorConfig.editorconfig
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.AssemblyInfoInputs.cache
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.AssemblyInfo.cs
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.csproj.CoreCompileInputs.cache
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/bin/Release/net8.0/manifest.yml
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/bin/Release/net8.0/README.md
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/bin/Release/net8.0/WindGird.ClassIsland.deps.json
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/bin/Release/net8.0/WindGird.ClassIsland.runtimeconfig.json
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/bin/Release/net8.0/WindGird.ClassIsland.dll
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/bin/Release/net8.0/WindGird.ClassIsland.pdb
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.dll
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/refint/WindGird.ClassIsland.dll
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.pdb
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/WindGird.ClassIsland.genruntimeconfig.cache
+/home/user/Doubao/chats/38457971179184386/windgird/ClassIslandPlugin/obj/Release/net8.0/ref/WindGird.ClassIsland.dll

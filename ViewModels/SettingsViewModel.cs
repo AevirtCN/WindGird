@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using WindGird.UI.Models;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Engine;
+using WindGird.UI.Services.Integrations;
 using WindGird.UI.Services.Pe;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Security;
@@ -147,14 +148,24 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string OtherCornerRadiusText => $"{OtherCornerRadius:0} px";
 
     private DispatcherQueueTimer? _appearanceSaveTimer;
+    private DispatcherQueueTimer? _appearanceApplyTimer;
+    private bool _pendingGlassApply;
+    private bool _pendingFrostApply;
+    private long _frostApplyAfterMs;
+    private long _glassApplyAfterMs;
 
-    partial void OnBackgroundOpacityChanged(double value) => ApplyAppearanceLive();
-    partial void OnFrostIntensityChanged(double value) => ApplyAppearanceLive();
-    partial void OnGlassOpacityChanged(double value) => ApplyAppearanceLive();
-    partial void OnGlassCornerRadiusChanged(double value) => ApplyAppearanceLive();
-    partial void OnOtherCornerRadiusChanged(double value) => ApplyAppearanceLive();
+    partial void OnBackgroundOpacityChanged(double value) => OnAppearanceValueChanged(false);
+    partial void OnFrostIntensityChanged(double value) => OnAppearanceValueChanged(true);
+    partial void OnGlassOpacityChanged(double value) => OnAppearanceValueChanged(false);
+    partial void OnGlassCornerRadiusChanged(double value) => OnAppearanceValueChanged(false);
+    partial void OnOtherCornerRadiusChanged(double value) => OnAppearanceValueChanged(false);
 
-    private void ApplyAppearanceLive()
+    /// <summary>
+    /// 滑块拖动期间只同步内存配置与数值文本，真正刷新界面交给定时器：
+    /// · 磨砂强度会在系统 Acrylic 合成器上重新合成整窗，旧一体机上连续写入会卡死，因此停止拖动约 380ms 后才应用一次；
+    /// · 背景/玻璃/圆角最多约每 90ms 合并刷新一次，避免每个像素变动都遍历整棵可视树。
+    /// </summary>
+    private void OnAppearanceValueChanged(bool frost)
     {
         if (_loading)
         {
@@ -167,9 +178,21 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.GlassOpacity = glassOpacity;
         c.GlassCornerRadius = glassCornerRadius;
         c.OtherCornerRadius = otherCornerRadius;
-        GlassTheme.Apply();
 
-        // 拖动滑块时合并写盘，停止拖动约 350ms 后持久化。
+        var now = Environment.TickCount64;
+        if (frost)
+        {
+            _pendingFrostApply = true;
+            _frostApplyAfterMs = now + 380;
+        }
+        else
+        {
+            _pendingGlassApply = true;
+            _glassApplyAfterMs = now + 70;
+        }
+        StartAppearanceApplyTimer();
+
+        // 拖动滑块时合并写盘，停止拖动约 450ms 后持久化。
         try
         {
             _appearanceSaveTimer ??= DispatcherQueue.GetForCurrentThread()?.CreateTimer();
@@ -178,7 +201,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 AppSettings.Save();
                 return;
             }
-            _appearanceSaveTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _appearanceSaveTimer.Interval = TimeSpan.FromMilliseconds(450);
             _appearanceSaveTimer.IsRepeating = false;
             _appearanceSaveTimer.Stop();
             _appearanceSaveTimer.Tick -= OnAppearanceSaveTick;
@@ -189,6 +212,86 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             try { AppSettings.Save(); } catch { }
         }
+    }
+
+    private void StartAppearanceApplyTimer()
+    {
+        try
+        {
+            _appearanceApplyTimer ??= DispatcherQueue.GetForCurrentThread()?.CreateTimer();
+            if (_appearanceApplyTimer is null)
+            {
+                FlushAppearance();
+                return;
+            }
+            _appearanceApplyTimer.Interval = TimeSpan.FromMilliseconds(50);
+            _appearanceApplyTimer.IsRepeating = true;
+            _appearanceApplyTimer.Tick -= OnAppearanceApplyTick;
+            _appearanceApplyTimer.Tick += OnAppearanceApplyTick;
+            if (!_appearanceApplyTimer.IsRunning)
+            {
+                _appearanceApplyTimer.Start();
+            }
+        }
+        catch
+        {
+            FlushAppearance();
+        }
+    }
+
+    private void OnAppearanceApplyTick(DispatcherQueueTimer sender, object args)
+    {
+        var now = Environment.TickCount64;
+        var appliedGlass = false;
+        var appliedFrost = false;
+
+        if (_pendingFrostApply && now >= _frostApplyAfterMs)
+        {
+            _pendingFrostApply = false;
+            appliedFrost = true;
+        }
+        if (_pendingGlassApply && now >= _glassApplyAfterMs)
+        {
+            _pendingGlassApply = false;
+            appliedGlass = true;
+        }
+
+        try
+        {
+            if (appliedGlass)
+            {
+                GlassTheme.Apply();
+            }
+            if (appliedFrost)
+            {
+                GlassTheme.ApplyFrost();
+            }
+        }
+        catch
+        {
+            // 忽略单次刷新异常，下一次滑块变动仍会继续
+        }
+
+        if (!_pendingFrostApply && !_pendingGlassApply)
+        {
+            sender.Stop();
+        }
+    }
+
+    private void FlushAppearance()
+    {
+        if (_loading) return;
+        var glass = _pendingGlassApply;
+        var frost = _pendingFrostApply;
+        _pendingGlassApply = false;
+        _pendingFrostApply = false;
+        _appearanceApplyTimer?.Stop();
+        try
+        {
+            if (glass) GlassTheme.Apply();
+            if (frost) GlassTheme.ApplyFrost();
+        }
+        catch { }
     }
 
     private void OnAppearanceSaveTick(DispatcherQueueTimer sender, object args)
@@ -212,6 +315,29 @@ public sealed partial class SettingsViewModel : ObservableObject
         1 => "启动后每 5 分钟自动检查并在后台下载，校验签名通过后弹窗提示；只有你点击“立即安装”才会安装并重启。",
         _ => "关闭自动更新：不会自动检查、下载或安装。仍可在本页点击“检查更新”手动安装。"
     };
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ClassIslandModeDescription))]
+    private int classIslandModeIndex;
+
+    public string ClassIslandModeDescription => ClassIslandModeIndex switch
+    {
+        1 => "用 ClassIsland 提醒显示 WindGird 的扫描进度、拦截与隔离动态，不再弹出原生流体云（需要 ClassIsland 正在运行且插件已加载）。",
+        2 => "WindGird 显示原生流体云期间，临时隐藏 ClassIsland 主界面；流体云收起后自动恢复 ClassIsland。",
+        3 => "关闭 ClassIsland 协作，只使用 WindGird 自己的流体云与通知。",
+        _ => "自动适配：检测到 ClassIsland 插件在线时用它显示动态，否则自动回退到 WindGird 流体云。插件会随程序静默安装到本机 ClassIsland。"
+    };
+
+    partial void OnClassIslandModeChanged(int value)
+    {
+        if (_loading) return;
+        try
+        {
+            AppSettings.Current.ClassIslandMode = ClassIslandBridge.ModeFromIndex(value);
+            ClassIslandBridge.OnModeChanged();
+        }
+        catch { }
+    }
 
     private bool _loading;
 
@@ -367,6 +493,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             OtherCornerRadius = c.OtherCornerRadius;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
             StartWithWindows = c.StartWithWindows;
+            ClassIslandModeIndex = ClassIslandBridge.ModeIndex;
             UpdateModeIndex = string.Equals(c.UpdateMode, "prompt", StringComparison.OrdinalIgnoreCase)
                 ? 1
                 : string.Equals(c.UpdateMode, "off", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
@@ -495,12 +622,14 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.SampleRepoName = BuiltinOAuthConfig.SampleRepoName;
         c.SampleMaxSizeMb = (int)Math.Round(double.IsNaN(SampleMaxSizeMb) ? 24 : SampleMaxSizeMb);
         c.LiquidGlassEnabled = LiquidGlassEnabled;
+        FlushAppearance();
         c.BackgroundOpacity = BackgroundOpacity;
         c.FrostIntensity = FrostIntensity;
         c.GlassOpacity = GlassOpacity;
         c.GlassCornerRadius = GlassCornerRadius;
         c.OtherCornerRadius = OtherCornerRadius;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
+        c.ClassIslandMode = ClassIslandBridge.ModeFromIndex(ClassIslandModeIndex);
         c.StartWithWindows = StartWithWindows;
         c.UpdateMode = UpdateModeIndex switch
         {
@@ -531,6 +660,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 浏览器下载防护即时启停
         if (c.BrowserDownloadGuardEnabled) Services.Browser.BrowserDownloadGuard.Instance.Start();
         else Services.Browser.BrowserDownloadGuard.Instance.Stop();
+        try { ClassIslandBridge.OnModeChanged(); } catch { }
 
         try { StartupRegistration.Apply(c.StartWithWindows); }
         catch (Exception ex) { ShowStatus($"开机自启设置失败：{ex.Message}", true); }
