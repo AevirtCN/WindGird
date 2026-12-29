@@ -97,8 +97,11 @@ public static class EdgeBridgeServer
                 }
 
                 var origin = headers.TryGetValue("Origin", out var o) ? o : null;
-                var originOk = string.IsNullOrEmpty(origin) || string.Equals(origin, AllowedOrigin, StringComparison.OrdinalIgnoreCase);
-                var corsOrigin = string.Equals(origin, AllowedOrigin, StringComparison.OrdinalIgnoreCase) ? AllowedOrigin : "*";
+                // 允许本机扩展（不同安装方式下扩展 ID 可能不同，但网页无法伪造 chrome-extension:// Origin）或无 Origin 的本机请求。
+                var originOk = string.IsNullOrEmpty(origin) || origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
+                var corsOrigin = !string.IsNullOrEmpty(origin) && origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase)
+                    ? origin
+                    : "*";
 
                 if (method == "OPTIONS")
                 {

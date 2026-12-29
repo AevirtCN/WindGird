@@ -328,7 +328,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ => "自动适配：检测到 ClassIsland 插件在线时用它显示动态，否则自动回退到 WindGird 流体云。插件会随程序静默安装到本机 ClassIsland。"
     };
 
-    partial void OnClassIslandModeChanged(int value)
+    partial void OnClassIslandModeIndexChanged(int value)
     {
         if (_loading) return;
         try
