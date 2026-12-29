@@ -1,10 +1,14 @@
-# WindGird Plus 1.3.8
+# WindGird Plus 1.3.9
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.3.8
+## Release notes — V1.3.9
+
+V1.3.9 fixes the manual update flow: in auto mode, clicking "Check for updates" now immediately downloads, verifies the pinned publisher signature and launches the installer instead of waiting for the 5-minute background timer. The human-verification gate window is now double-buffered in a GDI memory bitmap and only touches foreground/z-order when focus is actually lost, eliminating full-window flicker while typing or waiting. Scanning now uses a two-stage pipeline: enumerate all target files once, batch-prefilter trusted publisher signatures into an exclusion list, then analyze only the remaining files; directory enumeration is a single pass, per-file signature audit writes are removed, and the incremental cache is no longer invalidated when switching light/balanced/deep strength. Startup registration now resolves the installed executable robustly for both standard and development editions, clears Windows StartupApproved disable flags, verifies the written value and self-heals on every normal launch; the uninstaller also removes it. OTA checks both Gitee and GitHub and picks the highest available release, and vulnerable dependencies were updated (`System.Security.Cryptography.Pkcs` 8.0.2, `System.Text.Json` 8.0.6). Version numbers are unified at `1.3.9`.
+
+## Previous release — V1.3.8
 
 V1.3.8 keeps the scan state when navigating away and back by sharing a single scan view model, so progress, findings and logs continue seamlessly. Fluid Cloud corners now use DWM anti-aliased rounding on Windows 11 instead of a hard GDI region. Default window background opacity is 75%. The Appearance page adds five live sliders: background opacity (0–100%), frost intensity (0–100%), glass opacity (0–100%), glass corner radius (0–32 px) and other corner radius for Fluid Cloud, notifications and buttons (0–32 px). Version numbers are unified at `1.3.8`.
 

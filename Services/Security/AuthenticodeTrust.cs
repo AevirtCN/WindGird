@@ -39,7 +39,7 @@ public static class AuthenticodeTrust
 
     private static readonly ConcurrentDictionary<string, (long Length, long Ticks, bool Ok, string Subject, string Thumbprint)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    private const int CacheLimit = 4096;
+    private const int CacheLimit = 32768;
 
     private static int _trustedHits;
     private static int _microsoftHits;
@@ -86,7 +86,10 @@ public static class AuthenticodeTrust
             }
 
             var ok = Verify(path, pin, out var subject, out var thumbprint);
-            Cache[path] = (info.Length, info.LastWriteTimeUtc.Ticks, ok, subject, thumbprint);
+            if (Cache.Count < CacheLimit)
+            {
+                Cache[path] = (info.Length, info.LastWriteTimeUtc.Ticks, ok, subject, thumbprint);
+            }
             signerSubject = subject;
             return ok;
         }
@@ -149,18 +152,12 @@ public static class AuthenticodeTrust
                 if (match)
                 {
                     Interlocked.Increment(ref _trustedHits);
-                    WriteCacheGuard();
-                    AuditLog.Write("trust", "signed-by-pinned-publisher", true,
-                        $"{Path.GetFileName(path)} signer={embeddedSubject} thumb={embeddedThumbprint}");
                     return true;
                 }
 
                 if (status == 0 && IsMicrosoftSubject(embeddedSubject))
                 {
                     Interlocked.Increment(ref _microsoftHits);
-                    WriteCacheGuard();
-                    AuditLog.Write("trust", "signed-by-microsoft", true,
-                        $"{Path.GetFileName(path)} signer={embeddedSubject} thumb={embeddedThumbprint} via=embedded");
                     return true;
                 }
             }
@@ -173,34 +170,20 @@ public static class AuthenticodeTrust
             subject = catalogSubject;
             thumbprint = catalogThumbprint;
             Interlocked.Increment(ref _microsoftHits);
-            WriteCacheGuard();
-            AuditLog.Write("trust", "signed-by-microsoft", true,
-                $"{Path.GetFileName(path)} signer={catalogSubject} thumb={catalogThumbprint} via=catalog");
             return true;
         }
 
         if (haveEmbedded)
         {
             Interlocked.Increment(ref _foreignSigners);
-            AuditLog.Write("trust", "signed-by-other-publisher", false,
-                $"{Path.GetFileName(path)} signer={subject} thumb={thumbprint}");
         }
         else
         {
             Interlocked.Increment(ref _unsignedOrBroken);
-            AuditLog.Write("trust", "signature", false, $"{Path.GetFileName(path)} hr=0x{status:X8}");
         }
 
+        // 批量扫描时这里可能每个文件调用一次：不要逐文件同步写审计日志，否则 HDD 上会被日志 I/O 拖垮。
         return false;
-    }
-
-    private static void WriteCacheGuard()
-    {
-        if (Cache.Count > CacheLimit)
-        {
-            // 长期运行不能让缓存无限长，简单粗暴清空重来（代价只是重算一遍签名）
-            Cache.Clear();
-        }
     }
 
     private static bool IsMicrosoftSubject(string subject)

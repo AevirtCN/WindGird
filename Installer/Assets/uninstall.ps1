@@ -305,6 +305,18 @@ foreach ($root in @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\W
     }
 }
 
+# 5.5) 移除当前用户开机自启项及 Windows 启动管理标记
+foreach ($runKey in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+                     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run')) {
+    try {
+        if (Test-Path -LiteralPath $runKey) {
+            Remove-ItemProperty -LiteralPath $runKey -Name 'WindGirdPlus' -ErrorAction SilentlyContinue
+        }
+    } catch {
+        $warnings.Add('移除开机自启项失败：' + $_.Exception.Message)
+    }
+}
+
 # 6) 删除快捷方式
 try {
     $desktopUser = [Environment]::GetFolderPath('DesktopDirectory')

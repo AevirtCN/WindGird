@@ -195,6 +195,12 @@ public static class UpdateService
     public static async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
     {
         Exception? lastError = null;
+        UpdateRelease? bestOverall = null;
+        var bestSource = string.Empty;
+        var anySourceSucceeded = false;
+
+        // 同时检查 Gitee 与 GitHub，取两边可用版本中最高的一个；
+        // 不能只看 Gitee：如果 Gitee 同步延迟或某次发布缺失，客户端会误判“已是最新”。
         foreach (var (source, url) in new[]
                  {
                      ("Gitee", GiteeReleasesUrl),
@@ -204,7 +210,7 @@ public static class UpdateService
             try
             {
                 var releases = await FetchReleasesAsync(url, source, cancellationToken).ConfigureAwait(false);
-                UpdateRelease? best = null;
+                anySourceSucceeded = true;
                 foreach (var release in releases)
                 {
                     if (release.Version <= CurrentVersion)
@@ -212,18 +218,12 @@ public static class UpdateService
                         continue;
                     }
 
-                    if (best is null || release.Version > best.Version)
+                    if (bestOverall is null || release.Version > bestOverall.Version)
                     {
-                        best = release;
+                        bestOverall = release;
+                        bestSource = source;
                     }
                 }
-
-                return new UpdateCheckResult
-                {
-                    CurrentVersion = CurrentVersion,
-                    Release = best,
-                    Source = source
-                };
             }
             catch (OperationCanceledException)
             {
@@ -235,7 +235,17 @@ public static class UpdateService
             }
         }
 
-        throw new InvalidOperationException("无法连接更新服务器，请检查网络后重试。", lastError);
+        if (!anySourceSucceeded)
+        {
+            throw new InvalidOperationException("无法连接更新服务器，请检查网络后重试。", lastError);
+        }
+
+        return new UpdateCheckResult
+        {
+            CurrentVersion = CurrentVersion,
+            Release = bestOverall,
+            Source = bestSource
+        };
     }
 
     private static async Task<List<UpdateRelease>> FetchReleasesAsync(string url, string source, CancellationToken cancellationToken)

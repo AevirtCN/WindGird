@@ -21,11 +21,12 @@
     <Compile Include="..\Services\AppSettings.cs" Link="Shared\AppSettings.cs" />
     <Compile Include="..\Services\Security\AuthenticodeTrust.cs" Link="Shared\AuthenticodeTrust.cs" />
     <Compile Include="..\Services\AuditLog.cs" Link="Shared\AuditLog.cs" />
+    <Compile Include="..\Services\NetFxCompat.cs" Link="Shared\NetFxCompat.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
   </ItemGroup>
 
 </Project>

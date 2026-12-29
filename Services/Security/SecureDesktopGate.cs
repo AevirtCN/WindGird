@@ -730,10 +730,10 @@ public static class SecureDesktopGate
                 return;
             }
 
-            SetWindowPos(hwnd, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
-
+            // 只有前台窗口不是自己时才重设置顶/焦点，避免每 500ms 无条件 SetWindowPos 造成全屏重绘闪烁。
             if (GetForegroundWindow() != hwnd)
             {
+                SetWindowPos(hwnd, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
                 SetForegroundWindow(hwnd);
                 SetFocus(hwnd);
             }
@@ -892,21 +892,47 @@ public static class SecureDesktopGate
             DestroyWindow(_hwnd);
         }
 
+        private bool _paintLogged;
+
         private void Paint(IntPtr hwnd)
         {
-            var hdc = BeginPaint(hwnd, out var ps);
-            if (hdc == IntPtr.Zero)
+            var realHdc = BeginPaint(hwnd, out var ps);
+            if (realHdc == IntPtr.Zero)
             {
                 AuditLog.Write("gate", "paint", false, "hdc=0");
                 return;
             }
 
-            AuditLog.Write("gate", "paint", true, "begin");
+            if (!_paintLogged)
+            {
+                _paintLogged = true;
+                AuditLog.Write("gate", "paint", true, "begin-buffered");
+            }
+
+            var width = Math.Max(1, GetSystemMetrics(0));
+            var height = Math.Max(1, GetSystemMetrics(1));
+            var memDc = CreateCompatibleDC(realHdc);
+            var memBmp = IntPtr.Zero;
+            var oldBmp = IntPtr.Zero;
+            if (memDc != IntPtr.Zero)
+            {
+                memBmp = CreateCompatibleBitmap(realHdc, width, height);
+                if (memBmp != IntPtr.Zero)
+                {
+                    oldBmp = SelectObject(memDc, memBmp);
+                }
+                else
+                {
+                    DeleteDC(memDc);
+                    memDc = IntPtr.Zero;
+                }
+            }
+
+            // 双缓冲创建失败时退回直接绘制，至少保证验证窗口可用而不是空白。
+            var hdc = (memDc != IntPtr.Zero && oldBmp != IntPtr.Zero) ? memDc : realHdc;
 
             try
             {
-                var width = GetSystemMetrics(0);
-                var height = GetSystemMetrics(1);
 
                 // 配色跟随系统（浅色/深色），而不是跟着应用主题走。
                 // 以前这里写死深色：系统是浅色的人一弹出就撞见一整块近黑的全屏，确实难看。
@@ -1103,6 +1129,17 @@ public static class SecureDesktopGate
             }
             finally
             {
+                // 全屏画面先在内存位图里画完，再一次性 BitBlt 到屏幕，避免每次按键/倒计时刷新整屏闪烁。
+                if (memDc != IntPtr.Zero && memBmp != IntPtr.Zero)
+                {
+                    BitBlt(realHdc, 0, 0, width, height, memDc, 0, 0, 0x00CC0020 /* SRCCOPY */);
+                    if (oldBmp != IntPtr.Zero)
+                    {
+                        SelectObject(memDc, oldBmp);
+                    }
+                    DeleteObject(memBmp);
+                    DeleteDC(memDc);
+                }
                 EndPaint(hwnd, ref ps);
             }
         }
@@ -1245,6 +1282,19 @@ public static class SecureDesktopGate
 
     [DllImport("user32.dll")]
     private static extern IntPtr BeginPaint(IntPtr hWnd, out PaintStruct lpPaint);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int width, int height);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int width, int height,
+        IntPtr hdcSrc, int xSrc, int ySrc, uint rop);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
 
     [DllImport("user32.dll")]
     private static extern bool EndPaint(IntPtr hWnd, ref PaintStruct lpPaint);

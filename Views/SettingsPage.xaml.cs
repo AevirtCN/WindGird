@@ -71,6 +71,7 @@ public sealed partial class SettingsPage : Page
         UpdateProgress.Value = 0;
         _pendingUpdate = null;
         UpdateStatusText.Text = "正在检查更新…";
+        var autoInstall = false;
 
         try
         {
@@ -93,6 +94,8 @@ public sealed partial class SettingsPage : Page
             UpdateReleaseText.Text = "更新说明：" + notes;
             UpdateActionPanel.Visibility = Visibility.Visible;
             AuditLog.Write("update", "check", true, $"available={_pendingUpdate.VersionText} source={_pendingUpdate.Source}");
+            // 手动点“检查更新”发现新版本时，若策略为自动更新则立即开始下载安装，不再等下一轮 5 分钟定时检查。
+            autoInstall = UpdateService.CurrentMode == UpdateService.ModeAuto;
         }
         catch (Exception ex)
         {
@@ -104,11 +107,19 @@ public sealed partial class SettingsPage : Page
             _checkingUpdate = false;
             CheckUpdateButton.IsEnabled = true;
         }
+
+        if (autoInstall && _pendingUpdate is not null)
+        {
+            // 手动检查触发安装前先标记自动动作，避免后台 5 分钟循环同时再拉一次安装。
+            try { UpdateService.MarkAutoAction(_pendingUpdate.VersionText, "auto"); } catch { }
+            UpdateStatusText.Text += " · 自动更新策略已触发，正在准备下载安装…";
+            await InstallPendingUpdateAsync(skipConfirm: true);
+        }
     }
 
     private async void InstallUpdate_Click(object sender, RoutedEventArgs e) => await InstallPendingUpdateAsync();
 
-    private async Task InstallPendingUpdateAsync()
+    private async Task InstallPendingUpdateAsync(bool skipConfirm = false)
     {
         if (_pendingUpdate is null || _installingUpdate || _checkingUpdate)
         {
@@ -116,19 +127,22 @@ public sealed partial class SettingsPage : Page
         }
 
         var release = _pendingUpdate;
-        var dialog = new ContentDialog
+        if (!skipConfirm)
         {
-            Title = $"安装 WindGird Plus 更新 v{release.VersionText}",
-            Content = "将下载标准版更新包（约 90 MB），校验 WindGird 发布证书的 Authenticode 签名后，启动静默安装覆盖当前目录。\n\n"
-                      + "安装过程中当前 WindGird 会退出，完成后自动重新启动。系统会弹出 UAC 管理员授权窗口；如果取消授权，更新不会执行。",
-            PrimaryButtonText = "下载并安装",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
+            var dialog = new ContentDialog
+            {
+                Title = $"安装 WindGird Plus 更新 v{release.VersionText}",
+                Content = "将下载标准版更新包（约 90 MB），校验 WindGird 发布证书的 Authenticode 签名后，启动静默安装覆盖当前目录。\n\n"
+                          + "安装过程中当前 WindGird 会退出，完成后自动重新启动。系统会弹出 UAC 管理员授权窗口；如果取消授权，更新不会执行。",
+                PrimaryButtonText = "下载并安装",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
         }
 
         _installingUpdate = true;

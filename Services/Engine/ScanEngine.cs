@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Threading.Channels;
@@ -294,9 +295,48 @@ public sealed class ScanEngine
             LocalScanner.Instance.Configure(_model.FileName, intra);
 
             EmitProgress("正在枚举文件…", force: true);
+            var enumSw = Stopwatch.StartNew();
             var items = await Task.Run(() => BuildWorkItems(ct), ct).ConfigureAwait(false);
+            enumSw.Stop();
+
+            // 两阶段扫描：先枚举全部目标文件，再批量完成签名信任筛选，只把未排除文件送入分析线程。
+            // 这样不会在模型分析中途逐个做 WinVerifyTrust（HDD 上随机读会严重拖速），且筛选并发度不受推理强度影响。
+            var trustedItems = new List<(WorkItem Item, string Signer)>();
+            if (items.Count > 0 && AppSettings.Current.TrustSignedPublisher)
+            {
+                items = await PrefilterTrustedSignaturesAsync(items, trustedItems, ct).ConfigureAwait(false);
+            }
+
+            if (trustedItems.Count > 0)
+            {
+                _trusted += trustedItems.Count;
+                Log("签名", $"{trustedItems.Count} 个文件", string.Empty,
+                    $"批量签名筛选：{trustedItems.Count} 个受信任发布者签名文件已提前跳过（枚举 {enumSw.ElapsedMilliseconds}ms）",
+                    "trusted", enumSw.ElapsedMilliseconds);
+                if (_req.ShowClean)
+                {
+                    foreach (var (item, signer) in trustedItems)
+                    {
+                        try
+                        {
+                            var fi = new FileInfo(item.Path);
+                            var display = DisplayOf(item);
+                            var name = Path.GetFileName(item.Path);
+                            var finding = MakeFinding(item, name, display, fi.Exists ? fi.Length : 0, "trusted", 0,
+                                $"该文件由受信任发布者签名（{(string.IsNullOrEmpty(signer) ? "Microsoft / WindGird" : signer)}），已跳过模型判定。", ["签名信任"]);
+                            EmitFinding(finding);
+                        }
+                        catch
+                        {
+                            // 单条展示失败不影响扫描
+                        }
+                    }
+                }
+            }
+
             _totalFiles = items.Count;
-            EmitProgress($"准备扫描 {items.Count} 个文件…", force: true);
+            _filesScanned = 0;
+            EmitProgress($"枚举完成：{items.Count} 个待扫描文件" + (trustedItems.Count > 0 ? $"（已排除 {trustedItems.Count} 个受信任签名文件）…" : "…"), force: true);
 
             var channel = Channel.CreateBounded<WorkItem>(new BoundedChannelOptions(Math.Max(32, workers * 8))
             {
@@ -412,7 +452,7 @@ public sealed class ScanEngine
         string.IsNullOrEmpty(item.ContainerChain) ? item.Path : item.ContainerChain;
 
     private string CachePolicy =>
-        $"v1|{_strength.Level}|{_req.EnableOverlay}|{_req.EnableEntropy}|{_req.EnableArchive}|{_req.EnableSandbox}|{_req.SandboxTimeoutMs}";
+        $"v1|{_req.EnableOverlay}|{_req.EnableEntropy}|{_req.EnableArchive}|{_req.EnableSandbox}|{_req.SandboxTimeoutMs}";
 
     private void TryCacheClean(WorkItem item, FileInfo fi, double score, string sha)
     {
@@ -664,14 +704,13 @@ public sealed class ScanEngine
             AuthenticodeTrust.IsTrustedPublisher(item.Path, AppSettings.Current.TrustedPublisherThumbprint, out var signer))
         {
             Interlocked.Increment(ref _trusted);
-            var sha = AuthenticodeTrust.ComputeSha256(item.Path);
             sw.Stop();
             Log("推理", name, string.Empty, $"发布者签名信任（{signer}），跳过模型", "trusted", sw.ElapsedMilliseconds);
             if (_req.ShowClean)
             {
                 var trustedFinding = MakeFinding(item, name, display, fi.Length, "trusted", 0,
                     $"该文件由受信任发布者签名（{signer}），已跳过模型判定。", ["签名信任"]);
-                trustedFinding.Sha256 = sha;
+                trustedFinding.Sha256 = AuthenticodeTrust.ComputeSha256(item.Path);
                 EmitFinding(trustedFinding);
             }
 
@@ -1683,6 +1722,107 @@ public sealed class ScanEngine
         return list;
     }
 
+
+    /// <summary>批量预筛受信任签名文件：返回剩余待分析项，并把受信任项收集到 trustedItems。</summary>
+    private async Task<List<WorkItem>> PrefilterTrustedSignaturesAsync(
+        List<WorkItem> items, List<(WorkItem Item, string Signer)> trustedItems, CancellationToken ct)
+    {
+        var candidates = new List<WorkItem>();
+        foreach (var it in items)
+        {
+            if (it.Depth == 0 && string.IsNullOrEmpty(it.ContainerPath) &&
+                PeExtensions.Contains(Path.GetExtension(it.Path)))
+            {
+                candidates.Add(it);
+            }
+        }
+
+        if (candidates.Count == 0 || string.IsNullOrWhiteSpace(AppSettings.Current.TrustedPublisherThumbprint))
+        {
+            return items;
+        }
+
+        var trustedPaths = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var pin = AppSettings.Current.TrustedPublisherThumbprint;
+        var total = candidates.Count;
+        int done = 0;
+
+        _totalFiles = total;
+        _filesScanned = 0;
+        _currentFile = string.Empty;
+        EmitProgress($"批量校验文件签名（0/{total}）…", force: true);
+
+        await Task.Run(() =>
+        {
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = 2,
+                CancellationToken = ct
+            };
+
+            Parallel.ForEach(candidates, options, item =>
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    // 已命中增量扫描缓存的干净文件直接留给分析阶段走缓存，不必再做一次 WinVerifyTrust。
+                    var skipSignature = false;
+                    if (_req.EnableCache && !item.Force)
+                    {
+                        try
+                        {
+                            var fi = new FileInfo(item.Path);
+                            if (fi.Exists && ScanCache.TryGetClean(item.Path, fi.Length, fi.LastWriteTimeUtc.Ticks,
+                                    _model.Id, _req.Threshold, CachePolicy, out _))
+                            {
+                                skipSignature = true;
+                            }
+                        }
+                        catch
+                        {
+                            // 读取属性失败则按正常签名校验
+                        }
+                    }
+
+                    if (!skipSignature &&
+                        AuthenticodeTrust.IsTrustedPublisher(item.Path, pin, out var signer))
+                    {
+                        trustedPaths[item.Path] = signer ?? string.Empty;
+                    }
+                }
+                catch
+                {
+                    // 单个文件签名校验异常不阻断批处理
+                }
+
+                var n = Interlocked.Increment(ref done);
+                _filesScanned = n;
+                _currentFile = item.Path;
+                EmitProgress($"批量校验文件签名（{n}/{total}）…", false);
+            });
+        }, ct).ConfigureAwait(false);
+
+        if (trustedPaths.IsEmpty)
+        {
+            return items;
+        }
+
+        var remaining = new List<WorkItem>(items.Count - trustedPaths.Count);
+        foreach (var item in items)
+        {
+            if (trustedPaths.TryGetValue(item.Path, out var signer))
+            {
+                trustedItems.Add((item, signer));
+            }
+            else
+            {
+                remaining.Add(item);
+            }
+        }
+
+        return remaining;
+    }
+
     private static void AddDirectory(string root, List<WorkItem> list, HashSet<string> seen, CancellationToken ct)
     {
         var stack = new Stack<string>();
@@ -1695,39 +1835,41 @@ public sealed class ScanEngine
 
             try
             {
-                foreach (var sub in Directory.EnumerateDirectories(dir))
+                // 单次 FileSystemInfo 枚举同时拿到类型/属性/名字，避免 HDD 上对每个目录做 3 次以上元数据往返。
+                var dirInfo = new DirectoryInfo(dir);
+                foreach (var entry in dirInfo.EnumerateFileSystemInfos())
                 {
-                    var name = Path.GetFileName(sub);
-                    if (SkipDirNames.Contains(name))
-                    {
-                        continue;
-                    }
+                    ct.ThrowIfCancellationRequested();
 
                     try
                     {
-                        if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0)
+                        var attrs = entry.Attributes;
+                        if ((attrs & FileAttributes.ReparsePoint) != 0)
                         {
                             continue;
+                        }
+
+                        if (entry is DirectoryInfo)
+                        {
+                            if (SkipDirNames.Contains(entry.Name))
+                            {
+                                continue;
+                            }
+
+                            stack.Push(entry.FullName);
+                        }
+                        else if (IsTargetExtension(entry.Name))
+                        {
+                            var path = entry.FullName;
+                            if (seen.Add(path))
+                            {
+                                list.Add(new WorkItem { Path = path });
+                            }
                         }
                     }
                     catch
                     {
-                        continue;
-                    }
-
-                    stack.Push(sub);
-                }
-
-                foreach (var f in Directory.EnumerateFiles(dir))
-                {
-                    if (!IsTargetExtension(f))
-                    {
-                        continue;
-                    }
-
-                    if (seen.Add(f))
-                    {
-                        list.Add(new WorkItem { Path = f });
+                        // 单个条目属性读取失败跳过，不影响整个目录
                     }
                 }
             }

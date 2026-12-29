@@ -212,6 +212,19 @@ public partial class App : Application
     /// <summary>创建主窗口、托盘并启动实时防护（首次启动会在 OOBE 完成后才走到这里）。</summary>
     private static void LaunchMain(string? startupNavigate = null)
     {
+        // 开机自启自愈：如果 Run 项被清理/禁用或路径过期，每次正常启动时按设置补回。
+        try
+        {
+            if (AppSettings.Current.StartWithWindows)
+            {
+                StartupRegistration.Ensure();
+            }
+        }
+        catch
+        {
+            // 自启修复失败不影响主程序启动
+        }
+
         Services.Wpf.WpfBridge.Initialize();
         Services.GlassTheme.Apply();
         MainWindow = new MainWindow();
