@@ -16,6 +16,12 @@ namespace WindGird.UI.ViewModels;
 
 public sealed partial class ScanViewModel : ObservableObject
 {
+    /// <summary>
+    /// 全局唯一扫描视图模型：切换到设置/其他页面再回来时，扫描进度、结果、日志与正在运行的任务都不会丢。
+    /// 首次访问发生在 UI 线程（ScanPage 构造），DispatcherQueue 绑定到界面线程。
+    /// </summary>
+    public static ScanViewModel Shared { get; } = new();
+
     private readonly DispatcherQueue _dispatcher;
     private CancellationTokenSource? _cts;
     private Task? _runningTask;

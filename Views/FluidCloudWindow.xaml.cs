@@ -21,14 +21,15 @@ public sealed partial class FluidCloudWindow : Window
     private const double CollapsedWidthDip = 44;
     private const double HeightDip = 44;
     private const double TopMarginDip = 10;
-    private const int RadiusDip = 22;
-    private const long ExpandDelayMs = 500;
+    private const int ExpandDelayMs = 500;
     private const int ExpandDurationMs = 430;
     private const int CollapseDurationMs = 250;
 
     private static readonly Dictionary<string, SvgImageSource> IconCache = new();
 
     private readonly DispatcherQueueTimer _tick;
+    private GlassBackdrop? _glass;
+    private double _radiusDip = 12;
     private bool _tickRunning;
     private bool _shown;
     private bool _shellApplied;
@@ -58,6 +59,33 @@ public sealed partial class FluidCloudWindow : Window
         _tick.Interval = TimeSpan.FromMilliseconds(16);
         _tick.IsRepeating = true;
         _tick.Tick += OnTick;
+        ApplyAppearance();
+        GlassTheme.Changed += OnGlassThemeChanged;
+    }
+
+    private void OnGlassThemeChanged()
+    {
+        ApplyAppearance();
+        if (_shown)
+        {
+            ApplyBounds(_currentWidth);
+        }
+    }
+
+    private void ApplyAppearance()
+    {
+        _radiusDip = Math.Min(HeightDip / 2, GlassTheme.OtherCornerRadius);
+        Pill.CornerRadius = new CornerRadius(_radiusDip);
+
+        // 流体云玻璃透明度随“玻璃透明程度”滑块变化。
+        var factor = Math.Clamp(GlassTheme.GlassOpacity / 100.0, 0, 1);
+        byte A(byte baseAlpha) => (byte)Math.Round(baseAlpha * factor);
+        var brush = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(207), 255, 255, 255), Offset = 0 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(166), 255, 255, 255), Offset = 0.6 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(140), 255, 255, 255), Offset = 1 });
+        Pill.Background = brush;
+        _glass?.UpdateFrost();
     }
 
     public void Update(string eventName, string content, NotificationKind kind, bool sticky, double holdSeconds = 4.2)
@@ -164,8 +192,11 @@ public sealed partial class FluidCloudWindow : Window
         _shellApplied = true;
         try
         {
-            WindowChrome.MakeBorderless(this, noActivate: true);
-            GlassBackdrop.Apply(this, false);
+            // Win11 用 DWM 抗锯齿圆角代替 GDI 二值 Region，消除流体云圆角锯齿；Win10 仍回退 Region。
+            WindowChrome.MakeBorderless(this, noActivate: true,
+                cornerPreference: WindowChrome.SupportsDwmRounding ? 2 : 1);
+            _glass = GlassBackdrop.Apply(this, false);
+            _glass?.UpdateFrost();
         }
         catch
         {
@@ -368,8 +399,8 @@ public sealed partial class FluidCloudWindow : Window
             var x = work.X + (work.Width - widthPx) / 2;
             var y = work.Y + (int)Math.Round(TopMarginDip * scale);
             var rect = new Windows.Graphics.RectInt32(x, y, widthPx, heightPx);
-            var radiusPx = (int)Math.Round(RadiusDip * scale);
-            WindowChrome.SetBounds(this, rect, radiusPx);
+            var radiusPx = (int)Math.Round(_radiusDip * scale);
+            WindowChrome.SetBounds(this, rect, radiusPx, updateRegion: !WindowChrome.SupportsDwmRounding);
         }
         catch
         {

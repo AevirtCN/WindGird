@@ -40,14 +40,21 @@ public sealed partial class MainWindow : Window
         //   保证深色壁纸下文字清晰可读；
         // · 按钮、卡片与面板只保留 1% 白色磨砂，圆角 12px（见 App.xaml）。
         var dark = ResolveDarkTheme();
-        RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark));
+        RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark, GlassTheme.BackgroundOpacity));
         RootGrid.ActualThemeChanged += (_, _) =>
         {
-            RootGrid.Background = new SolidColorBrush(
-                GlassBackdrop.SurfaceColor(RootGrid.ActualTheme == ElementTheme.Dark));
+            RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(
+                RootGrid.ActualTheme == ElementTheme.Dark, GlassTheme.BackgroundOpacity));
         };
         Nav.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         ContentFrame.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        ContentFrame.Navigated += (_, _) =>
+        {
+            // 新页面首次布局完成后再套用当前圆角设置，保证导航切换后也保持一致。
+            DispatcherQueue.TryEnqueue(() => GlassTheme.ApplyToTree(RootGrid));
+        };
+        GlassTheme.Changed += OnGlassThemeChanged;
+        _glassDark = dark;
 
         if (AppSettings.Current.LiquidGlassEnabled)
         {
@@ -57,14 +64,33 @@ public sealed partial class MainWindow : Window
         SetupDynamicHighlight(dark);
         ApplyTheme();
         TrySetupGlassTitleBar(dark);
+        RootGrid.Loaded += (_, _) => GlassTheme.ApplyToTree(RootGrid);
 
         AppWindow.Closing += OnAppWindowClosing;
         Closed += (_, _) =>
         {
+            GlassTheme.Changed -= OnGlassThemeChanged;
             _glowTimer?.Stop();
             _glass?.Dispose();
             _glass = null;
         };
+    }
+
+    private bool _glassDark;
+
+    private void OnGlassThemeChanged()
+    {
+        try
+        {
+            var dark = RootGrid.ActualTheme == ElementTheme.Dark;
+            RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark, GlassTheme.BackgroundOpacity));
+            _glass?.UpdateFrost();
+            GlassTheme.ApplyToTree(RootGrid);
+        }
+        catch
+        {
+            // 忽略实时刷新中的临时异常
+        }
     }
 
     private static bool ResolveDarkTheme()

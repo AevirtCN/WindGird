@@ -47,7 +47,11 @@ public static class WindowChrome
         return 1.0;
     }
 
-    public static void MakeBorderless(Window window, bool noActivate = true)
+    /// <summary>Windows 11 支持 DWM 抗锯齿圆角，不再需要用二值 Region 硬裁窗口。</summary>
+    public static bool SupportsDwmRounding =>
+        Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000;
+
+    public static void MakeBorderless(Window window, bool noActivate = true, int cornerPreference = 1)
     {
         try
         {
@@ -68,8 +72,8 @@ public static class WindowChrome
                 SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
             try
             {
-                var noRound = 1; // DWMWCP_DONOTROUND
-                DwmSetWindowAttribute(hwnd, 33, ref noRound, sizeof(int));
+                var corner = cornerPreference; // 1 = DWMWCP_DONOTROUND, 2 = DWMWCP_ROUND（抗锯齿）
+                DwmSetWindowAttribute(hwnd, 33, ref corner, sizeof(int));
                 var none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
                 DwmSetWindowAttribute(hwnd, 34, ref none, sizeof(int));
             }

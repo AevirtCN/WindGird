@@ -29,15 +29,22 @@ public sealed class GlassBackdrop : IDisposable
     private readonly Window _window;
     private DesktopAcrylicController? _controller;
     private SystemBackdropConfiguration? _configuration;
+    private bool _dark;
+    private bool _usingLegacy;
+    private IntPtr _hwnd;
 
     private GlassBackdrop(Window window)
     {
         _window = window;
     }
 
-    /// <summary>程序窗口的 80% 不透明背景色（浅色白玻璃 / 深色蓝黑玻璃）。</summary>
-    public static Color SurfaceColor(bool dark) =>
-        dark ? Color.FromArgb(SurfaceAlpha, 15, 23, 42) : Color.FromArgb(SurfaceAlpha, 255, 255, 255);
+    /// <summary>程序窗口背景色：透明度由设置页“背景透明度”滑块决定（默认 75%）。</summary>
+    public static Color SurfaceColor(bool dark, double? opacityPercent = null)
+    {
+        var percent = Math.Clamp(opacityPercent ?? AppSettings.Current.BackgroundOpacity, 0, 100);
+        var alpha = (byte)Math.Round(255 * percent / 100.0);
+        return dark ? Color.FromArgb(alpha, 15, 23, 42) : Color.FromArgb(alpha, 255, 255, 255);
+    }
     public static GlassBackdrop Apply(Window window, bool dark)
     {
         var backdrop = new GlassBackdrop(window);
@@ -47,9 +54,12 @@ public sealed class GlassBackdrop : IDisposable
 
     private void Attach(bool dark)
     {
+        _dark = dark;
+        try { _hwnd = WindowNative.GetWindowHandle(_window); } catch { _hwnd = IntPtr.Zero; }
+        var frost = GlassTheme.FrostOpacity;
         try
         {
-            if (DesktopAcrylicController.IsSupported())
+            if (DesktopAcrylicController.IsSupported() && frost > 0.001f)
             {
                 _configuration = new SystemBackdropConfiguration
                 {
@@ -59,8 +69,8 @@ public sealed class GlassBackdrop : IDisposable
                 _controller = new DesktopAcrylicController
                 {
                     TintColor = dark ? Color.FromArgb(255, 15, 23, 42) : Windows.UI.Color.FromArgb(255, 255, 255, 255),
-                    TintOpacity = FrostOpacity,
-                    LuminosityOpacity = FrostOpacity,
+                    TintOpacity = frost,
+                    LuminosityOpacity = frost,
                     FallbackColor = Color.FromArgb(220, 248, 250, 252)
                 };
                 _controller.AddSystemBackdropTarget(_window.As<ICompositionSupportsSystemBackdrop>());
@@ -77,13 +87,36 @@ public sealed class GlassBackdrop : IDisposable
 
         try
         {
-            var hwnd = WindowNative.GetWindowHandle(_window);
-            ApplyLegacyAcrylic(hwnd, dark);
+            ApplyLegacyAcrylic(_hwnd, dark);
+            _usingLegacy = true;
         }
         catch
         {
             // 系统既不支持合成器 Acrylic 也不支持 Win10 Composition Attribute 时，
             // 仍保留 XAML 的 5% 半透明玻璃层与高光，不影响功能。
+        }
+    }
+
+    /// <summary>设置页拖动“磨砂程度”时实时更新系统 Acrylic 的着色/亮度不透明度。</summary>
+    public void UpdateFrost()
+    {
+        var frost = GlassTheme.FrostOpacity;
+        try
+        {
+            if (_controller is not null)
+            {
+                _controller.TintOpacity = frost;
+                _controller.LuminosityOpacity = frost;
+                return;
+            }
+            if (_usingLegacy && _hwnd != IntPtr.Zero)
+            {
+                ApplyLegacyAcrylic(_hwnd, _dark);
+            }
+        }
+        catch
+        {
+            // 忽略
         }
     }
 
@@ -94,12 +127,13 @@ public sealed class GlassBackdrop : IDisposable
             return false;
         }
 
+        var a = (byte)Math.Clamp(Math.Round(GlassTheme.FrostOpacity * 255), 0, 120);
         var policy = new AccentPolicy
         {
             AccentState = AccentEnableAcrylicBlurBehind,
-            // 0：只保留 5% Acrylic 磨砂，不绘制系统 1px 方框（AccentFlags=2 会在窗口四周画白边）。
+            // 0：只保留低透明度 Acrylic 磨砂，不绘制系统 1px 方框（AccentFlags=2 会在窗口四周画白边）。
             AccentFlags = 0,
-            GradientColor = unchecked((int)(dark ? DarkFrostAbgr : LightFrostAbgr)),
+            GradientColor = unchecked((int)(((uint)a << 24) | (dark ? 0x002A170Fu : 0x00FFFFFFu))),
             AnimationId = 0
         };
 

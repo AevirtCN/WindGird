@@ -15,25 +15,40 @@ namespace WindGird.UI.Views;
 
 public sealed partial class ScanPage : Page
 {
-    public ScanViewModel ViewModel { get; } = new();
+    public ScanViewModel ViewModel => ScanViewModel.Shared;
 
     private readonly Brush _normalBorder;
     private readonly Brush _accentBorder;
     private bool _scrollQueued;
+    private bool _eventsHooked;
 
     public ScanPage()
     {
         InitializeComponent();
+        NavigationCacheMode = NavigationCacheMode.Required;
 
         _normalBorder = (Brush)Application.Current.Resources["ControlStrokeColorDefaultBrush"];
         _accentBorder = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
 
-        ViewModel.PropertyChanged += ViewModel_PropertyChanged;
-        ViewModel.Logs.CollectionChanged += Logs_CollectionChanged;
+        Loaded += (_, _) =>
+        {
+            if (!_eventsHooked)
+            {
+                _eventsHooked = true;
+                ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+                ViewModel.Logs.CollectionChanged += Logs_CollectionChanged;
+            }
+            RefreshModeButtons();
+            GlassTheme.ApplyToTree(this);
+        };
         Unloaded += (_, _) =>
         {
-            ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
-            ViewModel.Logs.CollectionChanged -= Logs_CollectionChanged;
+            if (_eventsHooked)
+            {
+                _eventsHooked = false;
+                ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+                ViewModel.Logs.CollectionChanged -= Logs_CollectionChanged;
+            }
         };
 
         RefreshModeButtons();
@@ -42,10 +57,18 @@ public sealed partial class ScanPage : Page
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        ViewModel.LoadFromSettings();
+        // 正在扫描时切走再回来：保留当前扫描状态，不要用设置文件把界面重置成空/默认值。
+        if (!ViewModel.IsScanning)
+        {
+            ViewModel.LoadFromSettings();
+        }
         ViewModel.RefreshDrives();
         RefreshModeButtons();
-        await ViewModel.RefreshModelStatusAsync();
+        GlassTheme.ApplyToTree(this);
+        if (!ViewModel.IsScanning)
+        {
+            await ViewModel.RefreshModelStatusAsync();
+        }
     }
 
     /// <summary>供历史页 / 右键菜单 / 命令行调用：切到本页并立刻以自定义模式扫描指定文件。</summary>
@@ -107,7 +130,7 @@ public sealed partial class ScanPage : Page
             var b = buttons[i];
             b.Style = i == ViewModel.ModeIndex ? accent : ghost;
             b.Padding = new Thickness(8, 10, 8, 10);
-            b.CornerRadius = new CornerRadius(8);
+            b.CornerRadius = new CornerRadius(GlassTheme.OtherCornerRadius);
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             b.HorizontalContentAlignment = HorizontalAlignment.Center;
         }

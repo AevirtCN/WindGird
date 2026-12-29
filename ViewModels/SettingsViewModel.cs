@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using WindGird.UI.Models;
 using WindGird.UI.Services;
@@ -116,6 +117,84 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private bool liquidGlassEnabled = true;
+
+    // ================= 液态玻璃外观滑块（0~100 / 0~32px，拖动实时预览）=================
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundOpacityText))]
+    private double backgroundOpacity = 75;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FrostIntensityText))]
+    private double frostIntensity = 30;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GlassOpacityText))]
+    private double glassOpacity = 65;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GlassCornerRadiusText))]
+    private double glassCornerRadius = 12;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OtherCornerRadiusText))]
+    private double otherCornerRadius = 12;
+
+    public string BackgroundOpacityText => $"{BackgroundOpacity:0}%";
+    public string FrostIntensityText => $"{FrostIntensity:0}%";
+    public string GlassOpacityText => $"{GlassOpacity:0}%";
+    public string GlassCornerRadiusText => $"{GlassCornerRadius:0} px";
+    public string OtherCornerRadiusText => $"{OtherCornerRadius:0} px";
+
+    private DispatcherQueueTimer? _appearanceSaveTimer;
+
+    partial void OnBackgroundOpacityChanged(double value) => ApplyAppearanceLive();
+    partial void OnFrostIntensityChanged(double value) => ApplyAppearanceLive();
+    partial void OnGlassOpacityChanged(double value) => ApplyAppearanceLive();
+    partial void OnGlassCornerRadiusChanged(double value) => ApplyAppearanceLive();
+    partial void OnOtherCornerRadiusChanged(double value) => ApplyAppearanceLive();
+
+    private void ApplyAppearanceLive()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var c = AppSettings.Current;
+        c.BackgroundOpacity = backgroundOpacity;
+        c.FrostIntensity = frostIntensity;
+        c.GlassOpacity = glassOpacity;
+        c.GlassCornerRadius = glassCornerRadius;
+        c.OtherCornerRadius = otherCornerRadius;
+        GlassTheme.Apply();
+
+        // 拖动滑块时合并写盘，停止拖动约 350ms 后持久化。
+        try
+        {
+            _appearanceSaveTimer ??= DispatcherQueue.GetForCurrentThread()?.CreateTimer();
+            if (_appearanceSaveTimer is null)
+            {
+                AppSettings.Save();
+                return;
+            }
+            _appearanceSaveTimer.Interval = TimeSpan.FromMilliseconds(350);
+            _appearanceSaveTimer.IsRepeating = false;
+            _appearanceSaveTimer.Stop();
+            _appearanceSaveTimer.Tick -= OnAppearanceSaveTick;
+            _appearanceSaveTimer.Tick += OnAppearanceSaveTick;
+            _appearanceSaveTimer.Start();
+        }
+        catch
+        {
+            try { AppSettings.Save(); } catch { }
+        }
+    }
+
+    private void OnAppearanceSaveTick(DispatcherQueueTimer sender, object args)
+    {
+        try { AppSettings.Save(); } catch { }
+    }
 
     [ObservableProperty]
     private bool browserGuardEnabled = true;
@@ -281,6 +360,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             SampleRepoName = c.SampleRepoName;
             SampleMaxSizeMb = c.SampleMaxSizeMb;
             LiquidGlassEnabled = c.LiquidGlassEnabled;
+            BackgroundOpacity = c.BackgroundOpacity;
+            FrostIntensity = c.FrostIntensity;
+            GlassOpacity = c.GlassOpacity;
+            GlassCornerRadius = c.GlassCornerRadius;
+            OtherCornerRadius = c.OtherCornerRadius;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
             StartWithWindows = c.StartWithWindows;
             UpdateModeIndex = string.Equals(c.UpdateMode, "prompt", StringComparison.OrdinalIgnoreCase)
@@ -411,6 +495,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.SampleRepoName = BuiltinOAuthConfig.SampleRepoName;
         c.SampleMaxSizeMb = (int)Math.Round(double.IsNaN(SampleMaxSizeMb) ? 24 : SampleMaxSizeMb);
         c.LiquidGlassEnabled = LiquidGlassEnabled;
+        c.BackgroundOpacity = BackgroundOpacity;
+        c.FrostIntensity = FrostIntensity;
+        c.GlassOpacity = GlassOpacity;
+        c.GlassCornerRadius = GlassCornerRadius;
+        c.OtherCornerRadius = OtherCornerRadius;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
         c.StartWithWindows = StartWithWindows;
         c.UpdateMode = UpdateModeIndex switch

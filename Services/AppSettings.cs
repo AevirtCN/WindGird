@@ -72,8 +72,23 @@ public sealed class AppSettingsData
     /// <summary>增量扫描缓存：同模型/阈值/策略下，跳过未变化的干净文件。</summary>
     public bool IncrementalScanEnabled { get; set; } = true;
 
-    /// <summary>全局液态玻璃（80% 桌面虚化背景 + 1% 控件磨砂，圆角 12px）。</summary>
+    /// <summary>全局液态玻璃（桌面虚化背景 + 低白度控件磨砂）。</summary>
     public bool LiquidGlassEnabled { get; set; } = true;
+
+    /// <summary>V1.3.8：背景透明度（0~100，数值越大背景层越不透明；默认 75%）。</summary>
+    public double BackgroundOpacity { get; set; } = 75;
+
+    /// <summary>V1.3.8：系统 Acrylic 磨砂程度（0~100，默认 30%）。</summary>
+    public double FrostIntensity { get; set; } = 30;
+
+    /// <summary>V1.3.8：玻璃表面透明程度（0~100，0 = 全透明，100 = 最明显白玻璃；默认 65%）。</summary>
+    public double GlassOpacity { get; set; } = 65;
+
+    /// <summary>V1.3.8：玻璃卡片/面板圆角（0~32px，默认 12px）。</summary>
+    public double GlassCornerRadius { get; set; } = 12;
+
+    /// <summary>V1.3.8：其他圆角，包括按钮、控件、流体云与通知卡片（0~32px，默认 12px）。</summary>
+    public double OtherCornerRadius { get; set; } = 12;
 
     /// <summary>浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）。</summary>
     public bool BrowserDownloadGuardEnabled { get; set; } = true;
@@ -272,6 +287,12 @@ public static class AppSettings
 
         c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);
         c.SandboxTimeoutSeconds = WgCompat.Clamp(c.SandboxTimeoutSeconds, 2, 20);
+
+        c.BackgroundOpacity = double.IsNaN(c.BackgroundOpacity) ? 75 : Math.Clamp(c.BackgroundOpacity, 0, 100);
+        c.FrostIntensity = double.IsNaN(c.FrostIntensity) ? 30 : Math.Clamp(c.FrostIntensity, 0, 100);
+        c.GlassOpacity = double.IsNaN(c.GlassOpacity) ? 65 : Math.Clamp(c.GlassOpacity, 0, 100);
+        c.GlassCornerRadius = double.IsNaN(c.GlassCornerRadius) ? 12 : Math.Clamp(c.GlassCornerRadius, 0, 32);
+        c.OtherCornerRadius = double.IsNaN(c.OtherCornerRadius) ? 12 : Math.Clamp(c.OtherCornerRadius, 0, 32);
 
         if (c.UpdateMode is not ("auto" or "prompt" or "off"))
         {

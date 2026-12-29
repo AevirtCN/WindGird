@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
+using WindGird.UI.Services;
 using WindGird.UI.Services.Wpf;
 
 namespace WindGird.UI.Views;
@@ -89,7 +90,7 @@ public sealed class NotificationGroupView : Grid
 
         _card = new Border
         {
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = new CornerRadius(GlassTheme.Other(18)),
             BorderThickness = new Thickness(1),
             Background = new SolidColorBrush(Color.FromArgb(132, 255, 255, 255)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(185, 255, 255, 255)),
@@ -109,7 +110,7 @@ public sealed class NotificationGroupView : Grid
         {
             Width = 38,
             Height = 38,
-            CornerRadius = new CornerRadius(13),
+            CornerRadius = new CornerRadius(GlassTheme.Other(13)),
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 0, 10, 0),
         };
@@ -163,7 +164,7 @@ public sealed class NotificationGroupView : Grid
             FontFamily = UiFont,
             FontSize = 11,
             Padding = new Thickness(10, 4, 10, 4),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(GlassTheme.Other(10)),
             Foreground = new SolidColorBrush(Color.FromArgb(255, 30, 64, 175)),
             Background = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
@@ -207,7 +208,7 @@ public sealed class NotificationGroupView : Grid
         {
             MinWidth = 23,
             Height = 23,
-            CornerRadius = new CornerRadius(11.5),
+            CornerRadius = new CornerRadius(GlassTheme.Other(11.5)),
             Padding = new Thickness(5, 0, 5, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
@@ -239,7 +240,7 @@ public sealed class NotificationGroupView : Grid
             FontSize = 11,
             FontWeight = primary ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             Padding = new Thickness(12, 4, 12, 4),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(GlassTheme.Other(10)),
             Background = new SolidColorBrush(background),
             Foreground = new SolidColorBrush(foreground),
             BorderBrush = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)),
@@ -257,7 +258,7 @@ public sealed class NotificationGroupView : Grid
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, top, 0, 0),
-            CornerRadius = new CornerRadius(18),
+            CornerRadius = new CornerRadius(GlassTheme.Other(18)),
             Background = new SolidColorBrush(Color.FromArgb(58, 255, 255, 255)),
             BorderBrush = new SolidColorBrush(Color.FromArgb(105, 255, 255, 255)),
             BorderThickness = new Thickness(1),

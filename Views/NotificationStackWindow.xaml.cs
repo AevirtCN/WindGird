@@ -31,6 +31,7 @@ public sealed partial class NotificationStackWindow : Window
     private bool _shown;
     private bool _backdropApplied;
     private double _lastHeightDip;
+    private GlassBackdrop? _glass;
 
     public event Action? HideRequested;
 
@@ -47,6 +48,21 @@ public sealed partial class NotificationStackWindow : Window
         {
             // 忽略
         }
+        GlassTheme.Changed += OnGlassThemeChanged;
+    }
+
+    private void OnGlassThemeChanged()
+    {
+        try
+        {
+            _glass?.UpdateFrost();
+            Shell.CornerRadius = new CornerRadius(GlassTheme.Other(24));
+            Glow.CornerRadius = new CornerRadius(GlassTheme.Other(24));
+        }
+        catch
+        {
+            // 忽略
+        }
     }
 
     private void ApplyShell()
@@ -56,7 +72,8 @@ public sealed partial class NotificationStackWindow : Window
         try
         {
             WindowChrome.MakeBorderless(this, noActivate: true);
-            GlassBackdrop.Apply(this, false);
+            _glass = GlassBackdrop.Apply(this, false);
+            _glass?.UpdateFrost();
         }
         catch
         {
@@ -143,7 +160,7 @@ public sealed partial class NotificationStackWindow : Window
             Shell.Background = _shellBrush;
             Shell.BorderBrush = _shellBorderBrush;
             Shell.BorderThickness = new Thickness(1);
-            Shell.CornerRadius = new CornerRadius(RadiusDip);
+            Shell.CornerRadius = new CornerRadius(GlassTheme.Other(24));
             Glow.Visibility = Visibility.Visible;
             GroupCanvas.Margin = new Thickness(PaddingDip);
         }
@@ -152,7 +169,7 @@ public sealed partial class NotificationStackWindow : Window
             Shell.Background = _transparentBrush;
             Shell.BorderBrush = _transparentBrush;
             Shell.BorderThickness = new Thickness(0);
-            Shell.CornerRadius = new CornerRadius(SoloRadiusDip);
+            Shell.CornerRadius = new CornerRadius(GlassTheme.Other(18));
             Glow.Visibility = Visibility.Collapsed;
             GroupCanvas.Margin = new Thickness(0);
         }
@@ -185,7 +202,7 @@ public sealed partial class NotificationStackWindow : Window
         var pad = showShelf ? PaddingDip : 0;
         var totalHeight = contentHeight + pad * 2;
         var windowWidth = showShelf ? WindowWidthDip : NotificationGroupView.ViewWidth;
-        var radius = showShelf ? RadiusDip : SoloRadiusDip;
+        var radius = showShelf ? (int)Math.Round(GlassTheme.Other(24)) : (int)Math.Round(GlassTheme.Other(18));
         GroupCanvas.Height = contentHeight;
         Root.Width = windowWidth;
         Root.Height = totalHeight;

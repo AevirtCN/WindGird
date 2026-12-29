@@ -213,6 +213,7 @@ public partial class App : Application
     private static void LaunchMain(string? startupNavigate = null)
     {
         Services.Wpf.WpfBridge.Initialize();
+        Services.GlassTheme.Apply();
         MainWindow = new MainWindow();
         MainWindow.Activate();
         if (!string.IsNullOrWhiteSpace(startupNavigate))
