@@ -139,48 +139,60 @@ internal static class SetupEngine
             }
 
             // ---- 全新安装：先备份（可选）再彻底删除旧程序与用户配置 ----
+            // 这些步骤会扫描/压缩/删除旧用户数据（回滚金库 RollbackVault 可能有上万个文件、数 GB），
+            // 必须放到后台线程执行，否则会卡死界面线程，窗口直接白屏“未响应”。
             if (options.IsFreshInstall)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                StopRunningInstances();
-
-                if (!string.IsNullOrWhiteSpace(options.BackupDir))
+                await Task.Run(() =>
                 {
-                    Report("全新安装：先把原用户配置压缩备份为 .bin …", 0.49);
-                    var backup = UserDataBackup.Backup(options.BackupDir!, m => Report(m, 0.49, log: false));
-                    Report($"原配置已备份：{backup.FilePath}（{backup.FileCount} 个文件，{backup.Bytes / 1024.0 / 1024.0:0.0} MB）", 0.50);
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    StopRunningInstances();
 
-                Report("正在全新安装：彻底移除旧程序与全部用户配置…", 0.505);
-                var existing = UserDataBackup.Detect(options.TargetDir);
-                var cleanDir = existing.Installed && !string.IsNullOrWhiteSpace(existing.TargetDir)
-                    ? existing.TargetDir
-                    : options.TargetDir;
-
-                var uninstallProgress = new DelegateProgress<ProgressReport>(r =>
-                {
-                    if (!string.IsNullOrEmpty(r.Message))
+                    if (!string.IsNullOrWhiteSpace(options.BackupDir))
                     {
-                        Report(r.Message, r.Fraction is { } f ? 0.505 + f * 0.035 : null, log: false);
+                        Report("全新安装：先把原用户配置压缩备份为 .bin …", 0.49);
+                        try
+                        {
+                            var backup = UserDataBackup.Backup(options.BackupDir!, m => Report(m, 0.49, log: false));
+                            Report($"原配置已备份：{backup.FilePath}（{backup.FileCount} 个文件，{backup.Bytes / 1024.0 / 1024.0:0.0} MB）", 0.50);
+                        }
+                        catch (InvalidOperationException ex) when (ex.Message.Contains("没有找到可备份", StringComparison.Ordinal))
+                        {
+                            Report("没有找到可备份的配置（只剩回滚金库等临时数据），跳过配置备份。", 0.50);
+                        }
                     }
-                });
-                Uninstall(cleanDir, uninstallProgress);
-                if (!string.Equals(cleanDir, options.TargetDir, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { if (Directory.Exists(options.TargetDir)) Directory.Delete(options.TargetDir, true); } catch { }
-                }
 
-                try
-                {
-                    UserDataBackup.DeleteAllUserData(m => Report(m, 0.54, log: false));
-                }
-                catch (Exception ex)
-                {
-                    throw new IOException("无法彻底清理旧用户配置：" + ex.Message + "。请关闭占用文件的程序后重试。", ex);
-                }
+                    Report("正在全新安装：彻底清理旧程序与用户数据（含回滚金库，文件较多请稍候）…", 0.505);
+                    var existing = UserDataBackup.Detect(options.TargetDir);
+                    var cleanDir = existing.Installed && !string.IsNullOrWhiteSpace(existing.TargetDir)
+                        ? existing.TargetDir
+                        : options.TargetDir;
 
-                Report("旧程序与原用户配置已彻底删除。", 0.54);
-                cancellationToken.ThrowIfCancellationRequested();
+                    var uninstallProgress = new DelegateProgress<ProgressReport>(r =>
+                    {
+                        if (!string.IsNullOrEmpty(r.Message))
+                        {
+                            Report(r.Message, r.Fraction is { } f ? 0.505 + f * 0.035 : null, log: false);
+                        }
+                    });
+                    Uninstall(cleanDir, uninstallProgress);
+                    if (!string.Equals(cleanDir, options.TargetDir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { if (Directory.Exists(options.TargetDir)) Directory.Delete(options.TargetDir, true); } catch { }
+                    }
+
+                    try
+                    {
+                        UserDataBackup.DeleteAllUserData(m => Report(m, 0.54, log: false));
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new IOException("无法彻底清理旧用户配置：" + ex.Message + "。请关闭占用文件的程序后重试。", ex);
+                    }
+
+                    Report("旧程序与原用户配置已彻底删除。", 0.54);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }, cancellationToken);
             }
 
             // ---- 根证书 ----

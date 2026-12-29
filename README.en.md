@@ -1,10 +1,14 @@
-# WindGird Plus 1.3.6
+# WindGird Plus 1.3.7
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.3.6
+## Release notes — V1.3.7
+
+V1.3.7 fixes the installer hanging in "Not Responding" during a fresh install. Configuration backup, uninstall and user-data cleanup now run on a background thread so the UI thread stays responsive and progress keeps updating. The configuration backup also skips `RollbackVault` (the real-time protection baseline mirror, which can hold tens of thousands of files and several GB) and restore preserves the existing local vault; a fresh install still removes the old vault during cleanup. Version numbers are unified at `1.3.7`.
+
+## Previous release — V1.3.6
 
 V1.3.6 fixes three UI issues found in 1.3.5: Fluid Cloud text is now visible immediately when the bar expands (the previous opacity animation left it invisible); scan completion, cancellation and error paths now all enter a guaranteed collapse countdown and slide off-screen instead of staying open; and a single notification no longer draws the extra outer shelf background, so the card fits its own window without a double-layer look. Multi-category stacks still keep the outer grouped glass shelf. Version numbers are unified at `1.3.6`.
 

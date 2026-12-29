@@ -60,7 +60,8 @@ internal static class UserDataBackup
                     var name = Path.GetFileName(entry);
                     if (name.Equals("Updates", StringComparison.OrdinalIgnoreCase) ||
                         name.Equals("Sandbox", StringComparison.OrdinalIgnoreCase) ||
-                        name.Equals("quarantine", StringComparison.OrdinalIgnoreCase))
+                        name.Equals("quarantine", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("RollbackVault", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -224,11 +225,11 @@ internal static class UserDataBackup
                     createdUtc = DateTime.UtcNow.ToString("o"),
                     appVersion,
                     machine = Environment.MachineName,
-                    note = "WindGird 用户配置备份（ZIP 容器，扩展名 .bin；不含隔离区样本、沙箱临时文件与 OTA 下载缓存）"
+                    note = "WindGird 用户配置备份（ZIP 容器，扩展名 .bin；不含隔离区样本、沙箱临时文件、OTA 下载缓存与回滚金库 RollbackVault）"
                 }, new JsonSerializerOptions { WriteIndented = true }));
             }
 
-            // 2) %LOCALAPPDATA%\WindGird（排除 Updates 下载缓存）
+            // 2) %LOCALAPPDATA%\WindGird（排除 Updates 下载缓存、隔离区、沙箱与体积巨大的回滚金库）
             if (Directory.Exists(UserDataDir))
             {
                 report?.Invoke("正在压缩用户配置（%LOCALAPPDATA%\\WindGird）…");
@@ -236,7 +237,10 @@ internal static class UserDataBackup
                 {
                     Path.Combine(UserDataDir, "Updates"),
                     Path.Combine(UserDataDir, "Sandbox"),
-                    Path.Combine(UserDataDir, "quarantine")
+                    Path.Combine(UserDataDir, "quarantine"),
+                    // RollbackVault 是实时防护/回滚的基线镜像，可能有数万文件、数 GB，
+                    // 不属于“配置”，备份时必须跳过，否则全新安装会卡在压缩这一步。
+                    Path.Combine(UserDataDir, "RollbackVault")
                 };
                 AddDirectory(zip, UserDataDir, "local", ref count, ref bytes,
                     path => !excludeDirs.Any(d => IsUnder(path, d)));
@@ -370,8 +374,8 @@ internal static class UserDataBackup
             StopRunningInstances();
 
             report?.Invoke("正在恢复用户配置到 %LOCALAPPDATA%\\WindGird …");
-            // 配置备份不包含隔离区样本 / 沙箱临时文件 / OTA 缓存，恢复时保留本机已有的这些目录
-            ReplaceDirectory(localStage, UserDataDir, new[] { "quarantine", "Sandbox", "Updates" });
+            // 配置备份不包含隔离区样本 / 沙箱临时文件 / OTA 缓存 / 回滚金库，恢复时保留本机已有的这些目录
+            ReplaceDirectory(localStage, UserDataDir, new[] { "quarantine", "Sandbox", "Updates", "RollbackVault" });
 
             if (Directory.EnumerateFileSystemEntries(roamingStage).Any())
             {
