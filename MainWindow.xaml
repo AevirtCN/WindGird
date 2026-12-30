@@ -67,6 +67,12 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
+                <NavigationViewItem x:Name="SandboxItem" Content="沙箱" Tag="sandbox">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7B8;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
                 <NavigationViewItem x:Name="QuarantineItem" Content="隔离区" Tag="quarantine">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE72E;" />

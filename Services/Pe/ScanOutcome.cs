@@ -12,6 +12,10 @@ public sealed class ScanOutcome
     /// <summary>结论附注（例如"发布者签名已信任，跳过模型判定"）。</summary>
     public string Note { get; set; } = string.Empty;
 
+    /// <summary>V1.5.0 病毒家族判定（静默补充证据，不改变 verdict）。</summary>
+    public string Family { get; set; } = string.Empty;
+    public int FamilyConfidence { get; set; }
+
     public bool IsMalicious => Verdict == "malicious";
 }
 

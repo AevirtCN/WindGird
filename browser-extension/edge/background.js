@@ -125,5 +125,43 @@ function notifyBlocked(name, score) {
   } catch (_) {}
 }
 
+// ===== V1.5.0 OneSync 网页防护：导航前快速询问本机规则，命中即跳到本地拦截页 =====
+const recentNav = new Map();
+async function scanNavigation(url) {
+  try {
+    const r = await fetchWithTimeout(ENDPOINT + '/url-scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    }, 1800);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (_) { return null; }
+}
+
+if (chrome.webNavigation && chrome.webNavigation.onBeforeNavigate) {
+  chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
+    if (!enabled || details.frameId !== 0 || !/^https?:/i.test(details.url || '')) return;
+    const now = Date.now();
+    const last = recentNav.get(details.tabId);
+    if (last && last.url === details.url && now - last.at < 4000) return;
+    recentNav.set(details.tabId, { url: details.url, at: now });
+    if (recentNav.size > 60) {
+      for (const [k, v] of recentNav) if (now - v.at > 30000) recentNav.delete(k);
+    }
+    const result = await scanNavigation(details.url);
+    if (!result || result.verdict !== 'malicious') return;
+    const blocked = chrome.runtime.getURL('blocked.html') + '?url=' + encodeURIComponent(details.url) +
+      '&reason=' + encodeURIComponent(result.reason || '命中 WindGird OneSync 网页防护规则');
+    try { await chrome.tabs.update(details.tabId, { url: blocked }); } catch (_) {}
+    try {
+      chrome.notifications.create({
+        type: 'basic', iconUrl: 'icon128.png', title: 'WindGird 已拦截危险网页',
+        message: (result.host || details.url) + ' — ' + (result.reason || '命中网页防护规则')
+      });
+    } catch (_) {}
+  });
+}
+
 // 扩展弹窗打开时也会调用 /health；这里在 Service Worker 启动时预热状态。
 checkOnline();

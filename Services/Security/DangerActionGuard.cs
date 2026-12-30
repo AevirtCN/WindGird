@@ -28,6 +28,7 @@ public static class DangerActionGuard
 
     public static async Task<bool> ConfirmAsync(XamlRoot? xamlRoot, string title, string message)
     {
+        try { Services.Recording.ProtectionRecorder.MarkRisky("风险操作", title); } catch { }
         if (xamlRoot is null)
         {
             AuditLog.Write("gate", "refuse", false, "no-xamlroot");

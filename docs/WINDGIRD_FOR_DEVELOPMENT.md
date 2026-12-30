@@ -129,7 +129,7 @@ pwsh -File tools\build-dev.ps1
 ## 4. 测试签名证书
 
 - 证书主体：`CN=WindGird Dev Test Signing, O=Arisx Studio, C=CN`，RSA 3072 / SHA-256，有效期 5 年，自签根（CA=true）。
-- EKU：Code Signing (`1.3.6.1.5.5.7.3.3`) + Kernel Mode Code Signing (`1.3.6.1.4.1.311.61.1.1`)。
+- EKU：Code Signing (`1.3.6.1.5.5.7.3.3`) + Kernel Mode Code Signing (`1.3.6.1.5.0.311.61.1.1`)。
 - 私钥 `signing\dev\WindGirdDev.pfx` 与密码 `signing\dev\cert-pass.txt` **只在构建机本地**，已被 `.gitignore` 排除。
 - 安装程序把公钥 `WindGirdDev.cer` 导入 `本地计算机\受信任的根证书颁发机构` 与 `本地计算机\受信任的发布者`，
   这是 `testsigning=on` 时 Windows 加载测试签名驱动的信任前提。
@@ -141,7 +141,7 @@ pwsh -File tools\build-dev.ps1
 
 - 首次安装后必须**重启**才能进入测试签名模式并加载驱动；重启前 `sc start WindGirdKernel` 会因代码完整性拒绝而失败，属于预期。
 - 安装前系统已经开启测试签名时，安装程序会尝试立即 `sc start` 加载驱动；加载成功则无需重启。
-- 主程序界面显示 WindGird For Development 1.4.1（与普通版共用同一套主程序代码）；是否接入内核事件由驱动设备是否存在决定，无需手动切换。
+- 主程序界面显示 WindGird For Development 1.5.0（与普通版共用同一套主程序代码）；是否接入内核事件由驱动设备是否存在决定，无需手动切换。
 - 驱动只上报事件、不拦截。若后续要做“写入前拦截”，需要改成 minifilter 并在测试机上单独评估稳定性。
 - 构建机（非测试机）上 `signtool verify /pa` 可能因当前用户商店未信任测试证书而报不受信任，这是提示性的；
   安装程序负责把证书导入 LocalMachine 商店。

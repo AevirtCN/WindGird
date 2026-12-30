@@ -99,6 +99,20 @@ public sealed class AppSettingsData
     /// </summary>
     public bool AvoidClassIslandOverlap { get; set; } = true;
 
+    // ================= V1.5.0 OneSync 技术 =================
+
+    /// <summary>OneSync 网页防护：导航前拦截高置信度钓鱼/恶意下载页面。</summary>
+    public bool WebProtectionEnabled { get; set; } = true;
+
+    /// <summary>OneSync Edge 扩展全自动安装：生成签名 CRX 并写 Edge 外部扩展/策略注册表。</summary>
+    public bool AutoInstallEdgeExtension { get; set; } = true;
+
+    /// <summary>OneSync 私有虚拟显存补充池：仅在用户开启且显存接近溢出时，用内存镜像部分模型。</summary>
+    public bool VirtualVramEnabled { get; set; }
+
+    /// <summary>OneSync 防护录像：最近 10 秒环形缓冲，检测到危险操作才落盘；默认关闭需用户主动开启。</summary>
+    public bool ProtectionRecordingEnabled { get; set; }
+
     /// <summary>V1.1.5：开机自动启动 WindGird（当前用户 Run 项，无需管理员）。</summary>
     public bool StartWithWindows { get; set; } = true;
 

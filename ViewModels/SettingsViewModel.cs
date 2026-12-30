@@ -302,6 +302,31 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool browserGuardEnabled = true;
 
     [ObservableProperty]
+    private bool webProtectionEnabled = true;
+
+    [ObservableProperty]
+    private bool autoInstallEdgeExtension = true;
+
+    [ObservableProperty]
+    private bool virtualVramEnabled;
+
+    [ObservableProperty]
+    private bool protectionRecordingEnabled;
+
+    public string OneSyncStatusText
+    {
+        get
+        {
+            var vram = Services.OneSync.VirtualVramService.Instance.StatusText;
+            var rec = Services.Recording.ProtectionRecorder.StatusText;
+            var edge = Services.Browser.EdgeAutoInstaller.LastStatus;
+            return $"Edge：{edge}\n虚拟显存：{vram}\n防护录像：{rec}";
+        }
+    }
+
+    public void RefreshOneSyncStatus() => OnPropertyChanged(nameof(OneSyncStatusText));
+
+    [ObservableProperty]
     private bool startWithWindows = true;
 
     [ObservableProperty]
@@ -471,6 +496,10 @@ public sealed partial class SettingsViewModel : ObservableObject
             GlassCornerRadius = c.GlassCornerRadius;
             OtherCornerRadius = c.OtherCornerRadius;
             BrowserGuardEnabled = c.BrowserDownloadGuardEnabled;
+            WebProtectionEnabled = c.WebProtectionEnabled;
+            AutoInstallEdgeExtension = c.AutoInstallEdgeExtension;
+            VirtualVramEnabled = c.VirtualVramEnabled;
+            ProtectionRecordingEnabled = c.ProtectionRecordingEnabled;
             StartWithWindows = c.StartWithWindows;
             AvoidClassIslandOverlap = c.AvoidClassIslandOverlap;
             UpdateModeIndex = string.Equals(c.UpdateMode, "prompt", StringComparison.OrdinalIgnoreCase)
@@ -608,6 +637,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.GlassCornerRadius = GlassCornerRadius;
         c.OtherCornerRadius = OtherCornerRadius;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
+        c.WebProtectionEnabled = WebProtectionEnabled;
+        c.AutoInstallEdgeExtension = AutoInstallEdgeExtension;
+        c.VirtualVramEnabled = VirtualVramEnabled;
+        c.ProtectionRecordingEnabled = ProtectionRecordingEnabled;
         c.AvoidClassIslandOverlap = AvoidClassIslandOverlap;
         c.StartWithWindows = StartWithWindows;
         c.UpdateMode = UpdateModeIndex switch
@@ -639,6 +672,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 浏览器下载防护即时启停
         if (c.BrowserDownloadGuardEnabled) Services.Browser.BrowserDownloadGuard.Instance.Start();
         else Services.Browser.BrowserDownloadGuard.Instance.Stop();
+
+        // V1.5.0 OneSync 组件即时启停
+        if (c.VirtualVramEnabled) Services.OneSync.VirtualVramService.Instance.Start();
+        else Services.OneSync.VirtualVramService.Instance.Stop();
+        if (c.ProtectionRecordingEnabled) Services.Recording.ProtectionRecorder.Start();
+        else Services.Recording.ProtectionRecorder.Stop();
+        RefreshOneSyncStatus();
 
         try { StartupRegistration.Apply(c.StartWithWindows); }
         catch (Exception ex) { ShowStatus($"开机自启设置失败：{ex.Message}", true); }

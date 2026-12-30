@@ -829,6 +829,11 @@ public sealed class ScanEngine
         finding.ElapsedMs = sw.ElapsedMilliseconds;
         finding.IsPe = true;
         finding.ModelName = _model.Name;
+        if (verdict != "clean" && !string.IsNullOrEmpty(outcome.Family))
+        {
+            finding.Family = outcome.Family;
+            finding.FamilyConfidence = outcome.FamilyConfidence;
+        }
 
         if (verdict != "clean" || _req.ShowClean)
         {
@@ -877,6 +882,16 @@ public sealed class ScanEngine
                 Detail = $"判定阈值 {outcome.Threshold:0.000000} · {(modelMalicious ? "已达到阈值" : "未达到阈值")}"
             }
         };
+
+        if (!string.IsNullOrEmpty(outcome.Family))
+        {
+            list.Add(new ScanEvidence
+            {
+                Label = "病毒家族",
+                Value = $"{outcome.Family}（置信度 {outcome.FamilyConfidence}%）",
+                Detail = "OneSync 家族判定模型根据 PE 特征、高危 API 与熵值静默标注，不改变模型原有判定。"
+            });
+        }
 
         if (entropy is not null)
         {

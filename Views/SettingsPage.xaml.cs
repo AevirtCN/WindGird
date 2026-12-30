@@ -294,6 +294,41 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private async void InstallEdgeExtension_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var ok = await Task.Run(() => Services.Browser.EdgeAutoInstaller.EnsureInstalled(true));
+            ViewModel.RefreshOneSyncStatus();
+            await new ContentDialog
+            {
+                Title = ok ? "Edge 扩展已自动部署" : "Edge 扩展需要手动兜底",
+                Content = Services.Browser.EdgeAutoInstaller.LastStatus +
+                          "\n\n如果 Edge 重启后仍未出现扩展，请点「打开 Edge 扩展页」并开启开发人员模式，再加载扩展目录。",
+                CloseButtonText = "知道了",
+                XamlRoot = XamlRoot
+            }.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ShowStatusForError($"自动部署 Edge 扩展失败：{ex.Message}");
+        }
+    }
+
+    private void OpenRecordingsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = Services.Recording.ProtectionRecorder.RecordingDirectory;
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ViewModel.ShowStatusForError($"打开录像目录失败：{ex.Message}");
+        }
+    }
+
     private void OpenEdgeExtensionsPage_Click(object sender, RoutedEventArgs e)
     {
         try

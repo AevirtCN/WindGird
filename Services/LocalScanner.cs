@@ -230,13 +230,33 @@ public sealed class LocalScanner : IDisposable
         var score = Infer(vector);
         ct.ThrowIfCancellationRequested();
 
+        var verdict = score >= threshold ? "malicious" : "clean";
+        var family = string.Empty;
+        var familyConfidence = 0;
+        if (verdict == "malicious")
+        {
+            // V1.5.0 OneSync：家族判定是静默补充证据，不改变模型 verdict，也不额外访问网络。
+            try
+            {
+                var familyResult = VirusFamilyModel.Classify(data, ApiStringAnalyzer.Analyze(data), EntropyAnalyzer.Analyze(data));
+                if (familyResult.Recognized)
+                {
+                    family = familyResult.Family;
+                    familyConfidence = familyResult.Confidence;
+                }
+            }
+            catch { }
+        }
+
         return new ScanOutcome
         {
-            Verdict = score >= threshold ? "malicious" : "clean",
+            Verdict = verdict,
             Score = score,
             Sha256 = record.Sha256,
             Threshold = threshold,
-            FeatureDim = vector.Length
+            FeatureDim = vector.Length,
+            Family = family,
+            FamilyConfidence = familyConfidence
         };
     }
 

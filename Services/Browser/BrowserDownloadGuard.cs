@@ -194,6 +194,19 @@ public sealed class BrowserDownloadGuard
         {
             return new BrowserScanResult { Verdict = "malicious", Score = 1.0, Reason = "blocklist", FileName = SafeFileName(url, fileNameHint), FromBlocklist = true };
         }
+        // V1.5.0 OneSync 预下载防护：先跑本机网页规则，高置信度恶意链接不下载直接阻断。
+        var pageVerdict = WebUrlGuard.Analyze(url);
+        if (pageVerdict.IsMalicious)
+        {
+            Block(url);
+            if (!string.IsNullOrEmpty(pageVerdict.Host)) WebUrlGuard.BlockHost(pageVerdict.Host);
+            Interlocked.Increment(ref _blockedCount);
+            try { Services.Recording.ProtectionRecorder.MarkRisky("拦截下载", $"{SafeFileName(url, fileNameHint)} · {pageVerdict.Reason}"); } catch { }
+            ToastCenter.Malicious("已阻断危险下载链接",
+                $"{SafeFileName(url, fileNameHint)} 命中 OneSync 网页防护规则：{pageVerdict.Reason}。",
+                "打开隔离区", () => App.MainWindow?.NavigateTo("quarantine"));
+            return new BrowserScanResult { Verdict = "malicious", Score = pageVerdict.Score / 100.0, Reason = "url-rule:" + pageVerdict.Reason, FileName = SafeFileName(url, fileNameHint) };
+        }
         if (!AppSettings.Current.BrowserDownloadGuardEnabled)
         {
             return new BrowserScanResult { Verdict = "clean", Reason = "guard-disabled", FileName = SafeFileName(url, fileNameHint) };
@@ -207,6 +220,7 @@ public sealed class BrowserDownloadGuard
         try
         {
             Directory.CreateDirectory(workDir);
+            try { Services.Recording.ProtectionRecorder.Report("访问网址", url); } catch { }
             LastStatus = $"64 线程预取：{fileName}";
             var length = await ParallelDownloader.DownloadAsync(url, prefetchPath, 64, null, ct).ConfigureAwait(false);
             if (length <= 0)
@@ -224,6 +238,7 @@ public sealed class BrowserDownloadGuard
                 Block(url);
                 try { QuarantineStore.Quarantine(prefetchPath, outcome.Score, "Edge 扩展下载拦截"); } catch { }
                 Interlocked.Increment(ref _blockedCount);
+                try { Services.Recording.ProtectionRecorder.MarkRisky("拦截下载", $"{fileName}（{outcome.Score:0.0000}）来自 {url}"); } catch { }
                 ToastCenter.Malicious(
                     "已阻断并取消浏览器下载",
                     $"{fileName} 在沙箱预检中判定为恶意（{outcome.Score:0.0000}），已取消浏览器下载并移入隔离区。",
@@ -282,6 +297,7 @@ public sealed class BrowserDownloadGuard
             {
                 QuarantineEntry? entry = null;
                 try { entry = QuarantineStore.Quarantine(file, outcome.Score, "下载目录兜底扫描"); } catch { }
+                try { Services.Recording.ProtectionRecorder.MarkRisky("拦截下载", $"{Path.GetFileName(file)}（{outcome.Score:0.0000}）"); } catch { }
                 ToastCenter.Malicious("已拦截恶意下载", $"{Path.GetFileName(file)} 判定为恶意（{outcome.Score:0.0000}），已移入隔离区。",
                     "打开隔离区", () => App.MainWindow?.NavigateTo("quarantine"));
             }

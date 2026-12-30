@@ -4,6 +4,7 @@ using System.Text.Json;
 using WindGird.UI.Models;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Pe;
+using WindGird.UI.Services.Engine;
 
 namespace WindGird.Cli;
 
@@ -17,6 +18,7 @@ internal static class Program
         {
             Console.WriteLine("WindGird CLI");
             Console.WriteLine("  scan <file>                 扫描单个文件，输出 JSON 结论");
+            Console.WriteLine("  sandbox <file> [--timeout N]  在低完整性行为沙箱中运行并输出 JSON（V1.5.0）");
             Console.WriteLine("  batch <dir|file> [...]      批量扫描目录，输出表格");
             Console.WriteLine("  record <file> [out.json]    导出特征记录 JSON（调试/回归用）");
             Console.WriteLine("  vector <file>               输出 1537 维特征（CSV）");
@@ -29,6 +31,7 @@ internal static class Program
             return args[0].ToLowerInvariant() switch
             {
                 "scan" => Scan(args[1]),
+                "sandbox" => Sandbox(args.Skip(1).ToArray()),
                 "batch" => Batch(args.Skip(1).ToArray()),
                 "record" => DumpRecord(args[1], args.Length > 2 ? args[2] : null),
                 "vector" => DumpVector(args[1]),
@@ -65,11 +68,51 @@ internal static class Program
             threshold = outcome.Threshold,
             feature_dim = outcome.FeatureDim,
             elapsed_ms = sw.ElapsedMilliseconds,
+            family = outcome.Family,
+            family_confidence = outcome.FamilyConfidence,
             file = fi.Name
         }, new JsonSerializerOptions { WriteIndented = true });
 
         Console.WriteLine(json);
         return 0;
+    }
+
+    private static int Sandbox(string[] args)
+    {
+        if (args.Length == 0 || !File.Exists(args[0]))
+        {
+            Console.Error.WriteLine("[error] 用法: sandbox <file> [--timeout 秒]");
+            return 2;
+        }
+        var path = Path.GetFullPath(args[0]);
+        var timeoutSec = 8;
+        for (var i = 1; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--timeout" && int.TryParse(args[i + 1], out var t)) timeoutSec = Math.Clamp(t, 1, 60);
+        }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var data = File.ReadAllBytes(path);
+        var family = WindGird.UI.Services.Security.VirusFamilyModel.Classify(
+            data, ApiStringAnalyzer.Analyze(data), EntropyAnalyzer.Analyze(data));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec + 15));
+        var result = WindGird.UI.Services.Engine.SandboxService.RunOnDiskFile(path, Path.GetFileName(path), timeoutSec * 1000, cts.Token);
+        var json = JsonSerializer.Serialize(new
+        {
+            file = Path.GetFileName(path),
+            path,
+            verdict = result.Verdict,
+            score = result.Score,
+            method = result.Method,
+            executed = result.Executed,
+            summary = result.Summary,
+            reasons = result.Reasons,
+            family = family.Recognized ? family.Family : string.Empty,
+            family_confidence = family.Recognized ? family.Confidence : 0,
+            family_detail = family.Detail,
+            elapsed_ms = sw.ElapsedMilliseconds
+        }, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        Console.WriteLine(json);
+        return result.Verdict == "malicious" ? 3 : result.Verdict == "suspicious" ? 4 : 0;
     }
 
     private static int Batch(string[] targets)

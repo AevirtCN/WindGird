@@ -1,12 +1,22 @@
 {
   "manifest_version": 3,
-  "name": "WindGird 下载防护",
-  "version": "1.0.0",
-  "description": "在 Edge 下载开始前交给本机 WindGird 预检；命中恶意链接时直接取消下载。",
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArZwUdGW1D2vZR091LW72Ur3Qzeyvg3wfoQlH0gg/F//BWw9adQI0irneZuvCvOJx2yJOns6p6GSIxoyz61ELf9KNFBsyHL2rjJw3XTA5CjYVd32nxZcpGrntCWWG96eMWVxVlE7P2+KDm69lXVegituyGhvXFYYPzHwi9We6Iu4d7bv1/n/a+gzIl0I7FicEKLc/Esa6J4IWJzT3LuoDjc1QWDoP0uiClHVrfzau4JqtR6JuM9mpws6+tO4uGBSvISRC2ZPWjnzTP1Jgt4lXLjE6g+Cw/oIZRdTsEg8CH5GAWUXCoNZh4vjSagudl6IJxXaejFyK0avjrGxaP2gokwIDAQAB",
-  "permissions": ["downloads", "storage", "notifications"],
-  "host_permissions": ["http://127.0.0.1:18765/*"],
-  "background": { "service_worker": "background.js" },
+  "name": "WindGird OneSync 网页与下载防护",
+  "version": "1.1.0",
+  "description": "WindGird OneSync：导航前拦截钓鱼/恶意页面，下载前交给本机预检；全部只与 127.0.0.1:18765 通信。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+Ftd0PkWDCSPzQHj0ih+Gyk6njwzrcl5IZwJHs59uC4hgsWC1cDsR5qol32MKPoH45YTx3cOnsDX83uQL7z+5D09sP6d9xwpoLltBWQk1j/pc+tDoLSoQ3riFEDs+TK4MBkTKxRKK+BHWP94KB9M09lBk3Rw9Prd/kD7HbFV2Y2HfOIvxHCArRKLb6tzOfoUL2rpQ/Vtu1ihQosS6YAbxqtebEV+2AxM17PTgM/jsoVYSZG15EOS99QaJTncIWHE+wkSA5Gy0tfUmo3JUplHi0t5DIYjG5f/PrFRZw7w1fdt/rhGt5oPHMO7rxQcQp52ZhmxDQLU6w9O7/611b47yQIDAQAB",
+  "permissions": [
+    "downloads",
+    "storage",
+    "notifications",
+    "webNavigation",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:18765/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_title": "WindGird 下载防护",
     "default_popup": "popup.html"

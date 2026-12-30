@@ -17,6 +17,10 @@
     <Compile Include="..\Services\LocalScanner.cs" Link="Shared\LocalScanner.cs" />
     <!-- LocalScanner 的模型/强度目录 -->
     <Compile Include="..\Services\Engine\ModelCatalog.cs" Link="Shared\Engine\ModelCatalog.cs" />
+    <Compile Include="..\Services\Engine\SandboxService.cs" Link="Shared\Engine\SandboxService.cs" />
+    <Compile Include="..\Services\Engine\ApiStringAnalyzer.cs" Link="Shared\Engine\ApiStringAnalyzer.cs" />
+    <Compile Include="..\Services\Engine\EntropyAnalyzer.cs" Link="Shared\Engine\EntropyAnalyzer.cs" />
+    <Compile Include="..\Services\Security\VirusFamilyModel.cs" Link="Shared\Security\VirusFamilyModel.cs" />
     <!-- LocalScanner 依赖配置与签名信任判定，CLI 也要一起编进来 -->
     <Compile Include="..\Services\AppSettings.cs" Link="Shared\AppSettings.cs" />
     <Compile Include="..\Services\Security\AuthenticodeTrust.cs" Link="Shared\AuthenticodeTrust.cs" />

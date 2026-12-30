@@ -265,6 +265,9 @@ public partial class App : Application
         StartFileTransactionGuard();
         Services.Browser.BrowserDownloadGuard.Instance.Start();
         Services.Browser.EdgeBridgeServer.Start();
+        // V1.5.0 OneSync：按用户设置启动虚拟显存补给池与防护录像（均默认关闭/按需启用）。
+        Services.OneSync.VirtualVramService.Instance.Start();
+        Services.Recording.ProtectionRecorder.Start();
         // V1.4.1：升级清理旧版 ClassIsland 接管插件，保证不再修改或隐藏 ClassIsland。
         _ = Task.Run(() => { try { Services.ClassIslandOverlayDetector.CleanupLegacyPlugin(); } catch { } });
         ToastCenter.Info("WindGird Plus 已启动", "实时防护、浏览器下载预检与 WPF 液态玻璃提示已就绪。", "clean");

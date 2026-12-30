@@ -506,13 +506,34 @@
                                   OffContent="已关闭：流体云始终显示在屏幕最顶部"
                                   IsOn="{x:Bind ViewModel.AvoidClassIslandOverlap, Mode=TwoWay}" />
 
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="Edge 下载拦截扩展" FontSize="13" FontWeight="SemiBold" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="OneSync 技术（V1.5.0 Beta）" FontSize="13" FontWeight="SemiBold" />
+                        <ToggleSwitch Header="网页防护（导航前拦截钓鱼 / 恶意下载页）"
+                                      OnContent="已开启：Edge 扩展在导航前询问本机规则，命中即显示本地拦截页"
+                                      OffContent="已关闭：只保留下载前预检"
+                                      IsOn="{x:Bind ViewModel.WebProtectionEnabled, Mode=TwoWay}" />
+                        <ToggleSwitch Header="Edge 扩展全自动安装"
+                                      OnContent="已开启：生成签名 CRX 并写入当前用户/策略注册表，重启 Edge 后自动启用"
+                                      OffContent="已关闭：仅部署扩展文件，需手动加载"
+                                      IsOn="{x:Bind ViewModel.AutoInstallEdgeExtension, Mode=TwoWay}" />
+                        <ToggleSwitch Header="OneSync 虚拟显存（内存补给池）"
+                                      OnContent="已开启：仅当独显专用显存达到 85% 时，占用最多 256MB 内存镜像模型分段；不虚报显存"
+                                      OffContent="已关闭：不占用内存做显存补给"
+                                      IsOn="{x:Bind ViewModel.VirtualVramEnabled, Mode=TwoWay}" />
+                        <ToggleSwitch Header="OneSync 防护录像（全屏 + 当前程序双路）"
+                                      OnContent="已开启：2fps 仅在内存保留最近 10 秒，检测到危险操作才保存 AVI；右下角水印不可关闭"
+                                      OffContent="已关闭：不采集屏幕画面（建议首次开启前确认隐私合规）"
+                                      IsOn="{x:Bind ViewModel.ProtectionRecordingEnabled, Mode=TwoWay}" />
+                        <TextBlock Text="{x:Bind ViewModel.OneSyncStatusText, Mode=OneWay}"
+                                   FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="立即部署 Edge 扩展" Click="InstallEdgeExtension_Click" />
                             <Button Content="打开扩展目录" Click="OpenEdgeExtensionFolder_Click" />
                             <Button Content="打开 Edge 扩展页" Click="OpenEdgeExtensionsPage_Click" />
+                            <Button Content="打开录像目录" Click="OpenRecordingsFolder_Click" />
                         </StackPanel>
-                        <TextBlock Text="扩展文件已随程序部署在数据目录的 EdgeExtension 文件夹；在 edge://extensions 打开开发人员模式并“加载解压缩的扩展”即可。"
+                        <TextBlock Text="Edge 自动安装依赖浏览器外部扩展/企业策略，重启 Edge 后生效；若被浏览器策略拦截，可在 edge://extensions 开启开发人员模式手动加载。"
                                    FontSize="11" TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                     </StackPanel>
@@ -565,7 +586,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.4.1（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.5.0 Beta（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

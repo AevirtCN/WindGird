@@ -27,6 +27,10 @@ public static class EdgeBridgeServer
     {
         if (_listener is not null) return;
         DeployExtensionFiles();
+        if (AppSettings.Current.AutoInstallEdgeExtension)
+        {
+            _ = Task.Run(() => { try { EdgeAutoInstaller.EnsureInstalled(false); } catch { } });
+        }
         try
         {
             var listener = new TcpListener(IPAddress.Loopback, Port);
@@ -121,7 +125,9 @@ public static class EdgeBridgeServer
                     {
                         ok = true,
                         version,
-                        guardEnabled = AppSettings.Current.BrowserDownloadGuardEnabled
+                        guardEnabled = AppSettings.Current.BrowserDownloadGuardEnabled,
+                        webProtection = AppSettings.Current.WebProtectionEnabled,
+                        extensionId = EdgeAutoInstaller.ExtensionId
                     });
                     await WriteResponseAsync(stream, 200, json, corsOrigin, ct).ConfigureAwait(false);
                     return;
@@ -175,6 +181,86 @@ public static class EdgeBridgeServer
                     return;
                 }
 
+                if (method == "GET" && path == "/edge/update.xml")
+                {
+                    if (string.IsNullOrEmpty(EdgeAutoInstaller.ExtensionId))
+                    {
+                        EdgeAutoInstaller.EnsureInstalled(false);
+                    }
+                    var id = EdgeAutoInstaller.ExtensionId;
+                    var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
+                              "<gupdate xmlns=\"http://www.google.com/update2/response\" protocol=\"2.0\">" +
+                              $"<app appid=\"{id}\"><updatecheck codebase=\"http://127.0.0.1:{Port}/edge/windgird.crx\" version=\"{EdgeAutoInstaller.ExtensionVersion}\" /></app>" +
+                              "</gupdate>";
+                    await WriteBytesAsync(stream, 200, "text/xml; charset=utf-8", Encoding.UTF8.GetBytes(xml), corsOrigin, ct).ConfigureAwait(false);
+                    return;
+                }
+                if (method == "GET" && path == "/edge/windgird.crx")
+                {
+                    if (!File.Exists(EdgeAutoInstaller.CrxPath)) EdgeAutoInstaller.EnsureInstalled(false);
+                    if (!File.Exists(EdgeAutoInstaller.CrxPath))
+                    {
+                        await WriteResponseAsync(stream, 404, "{\"ok\":false,\"error\":\"crx-missing\"}", corsOrigin, ct).ConfigureAwait(false);
+                        return;
+                    }
+                    var crxBytes = await File.ReadAllBytesAsync(EdgeAutoInstaller.CrxPath, ct).ConfigureAwait(false);
+                    await WriteBytesAsync(stream, 200, "application/x-chrome-extension", crxBytes, corsOrigin, ct).ConfigureAwait(false);
+                    return;
+                }
+                if (method == "GET" && path == "/edge/blocked.html")
+                {
+                    var page = Path.Combine(EdgeAutoInstaller.ExtensionDir, "blocked.html");
+                    if (File.Exists(page))
+                    {
+                        var html = await File.ReadAllBytesAsync(page, ct).ConfigureAwait(false);
+                        await WriteBytesAsync(stream, 200, "text/html; charset=utf-8", html, corsOrigin, ct).ConfigureAwait(false);
+                        return;
+                    }
+                    await WriteResponseAsync(stream, 404, "{\"ok\":false,\"error\":\"page-missing\"}", corsOrigin, ct).ConfigureAwait(false);
+                    return;
+                }
+                if (method == "POST" && path == "/url-scan")
+                {
+                    var length = 0;
+                    if (headers.TryGetValue("Content-Length", out var lenText)) int.TryParse(lenText, out length);
+                    if (length <= 0 || length > 16384)
+                    {
+                        await WriteResponseAsync(stream, 400, "{\"ok\":false,\"error\":\"bad-length\"}", corsOrigin, ct).ConfigureAwait(false);
+                        return;
+                    }
+                    var buffer = new char[length];
+                    var read = 0;
+                    while (read < length)
+                    {
+                        var n = await reader.ReadAsync(buffer.AsMemory(read, length - read), ct).ConfigureAwait(false);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    string? url = null;
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(new string(buffer, 0, read));
+                        if (doc.RootElement.TryGetProperty("url", out var u)) url = u.GetString();
+                    }
+                    catch { }
+                    if (string.IsNullOrWhiteSpace(url))
+                    {
+                        await WriteResponseAsync(stream, 400, "{\"ok\":false,\"error\":\"missing-url\"}", corsOrigin, ct).ConfigureAwait(false);
+                        return;
+                    }
+                    var verdict = WebUrlGuard.Analyze(url!);
+                    var json = JsonSerializer.Serialize(new
+                    {
+                        ok = true,
+                        verdict = verdict.Verdict,
+                        score = verdict.Score,
+                        reason = verdict.Reason,
+                        host = verdict.Host
+                    });
+                    await WriteResponseAsync(stream, 200, json, corsOrigin, ct).ConfigureAwait(false);
+                    return;
+                }
+
                 await WriteResponseAsync(stream, 404, "{\"ok\":false,\"error\":\"not-found\"}", corsOrigin, ct).ConfigureAwait(false);
             }
             catch
@@ -184,13 +270,15 @@ public static class EdgeBridgeServer
         }
     }
 
-    private static async Task WriteResponseAsync(NetworkStream stream, int status, string body, string corsOrigin, CancellationToken ct)
+    private static Task WriteResponseAsync(NetworkStream stream, int status, string body, string corsOrigin, CancellationToken ct)
+        => WriteBytesAsync(stream, status, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(body ?? ""), corsOrigin, ct);
+
+    private static async Task WriteBytesAsync(NetworkStream stream, int status, string contentType, byte[] bytes, string corsOrigin, CancellationToken ct)
     {
         var reason = status switch { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 403 => "Forbidden", 404 => "Not Found", _ => "OK" };
-        var bytes = Encoding.UTF8.GetBytes(body ?? "");
         var headers = new StringBuilder();
         headers.Append($"HTTP/1.1 {status} {reason}\r\n");
-        headers.Append("Content-Type: application/json; charset=utf-8\r\n");
+        headers.Append($"Content-Type: {contentType}\r\n");
         headers.Append($"Content-Length: {bytes.Length}\r\n");
         headers.Append($"Access-Control-Allow-Origin: {corsOrigin}\r\n");
         headers.Append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n");

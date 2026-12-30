@@ -437,6 +437,7 @@ public sealed class RealtimeGuard : IDisposable
 
     private async Task HandleCandidateAsync(string path, CancellationToken token)
     {
+        try { Services.Recording.ProtectionRecorder.Report("修改/落地文件", path); } catch { }
         if (!File.Exists(path))
         {
             return;
@@ -545,6 +546,7 @@ public sealed class RealtimeGuard : IDisposable
         }
 
         LastEventText = $"拦下 {name}（得分 {outcome.Score:0.0000}），已隔离";
+        try { Services.Recording.ProtectionRecorder.MarkRisky("修改/落地文件", $"{path}（{outcome.Score:0.0000}）"); } catch { }
         _recentHits.TryAdd(path, 0);
 
         QuarantineEntry? entry = null;

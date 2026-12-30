@@ -9,10 +9,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 程序图标（EXE 资源 + 任务栏/标题栏） -->
     <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.4.1</Version>
-    <AssemblyVersion>1.4.1.0</AssemblyVersion>
-    <FileVersion>1.4.1.0</FileVersion>
-    <InformationalVersion>1.4.1</InformationalVersion>
+    <Version>1.5.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
+    <InformationalVersion>1.5.0</InformationalVersion>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
 
@@ -62,7 +62,7 @@
     <Content Include="Installer\Assets\7z.dll" Link="Assets\7z.dll" CopyToOutputDirectory="PreserveNewest" />
     <!-- 卸载脚本：安装到 Assets\uninstall.ps1，供开始菜单 / 系统“应用和功能”/ 设置页调用 -->
     <Content Include="Installer\Assets\uninstall.ps1" Link="Assets\uninstall.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <!-- V1.4.1：Edge 下载拦截扩展（随程序分发，启动时部署到数据目录，供 edge://extensions 加载） -->
+    <!-- V1.5.0：Edge 下载拦截扩展（随程序分发，启动时部署到数据目录，供 edge://extensions 加载） -->
     <Content Include="browser-extension\edge\**\*" Link="EdgeExtension\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -131,6 +131,8 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.240829007" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />

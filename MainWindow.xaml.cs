@@ -317,6 +317,7 @@ public sealed partial class MainWindow : Window
         {
             "overview" => typeof(OverviewPage),
             "scan" => typeof(ScanPage),
+            "sandbox" => typeof(Views.SandboxPage),
             "quarantine" => typeof(QuarantinePage),
             "trust" => typeof(TrustPage),
             "history" => typeof(HistoryPage),
