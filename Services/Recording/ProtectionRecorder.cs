@@ -132,8 +132,9 @@ public static class ProtectionRecorder
                 if (foreground != IntPtr.Zero && GetWindowRect(foreground, out var wr))
                 {
                     var r = Rectangle.FromLTRB(wr.Left, wr.Top, wr.Right, wr.Bottom);
+                    // 最大化/全屏程序也要单独录一路，不能因为和屏幕一样大就跳过程序通道。
                     if (r.Width >= 120 && r.Height >= 80 && r.Width <= 8192 && r.Height <= 4608 &&
-                        r.Width < screen.Width - 80 && r.Height < screen.Height - 80)
+                        r.Width <= screen.Width + 32 && r.Height <= screen.Height + 32)
                     {
                         appRect = r;
                         appJpeg = CaptureRegion(r, 760);
