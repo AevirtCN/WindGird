@@ -192,15 +192,18 @@ public static class UpdateService
     }
 
     /// <summary>检查是否有新版本。网络或接口失败时抛出异常，由界面决定是否提示。</summary>
-    public static async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
+    /// <param name="preferGitHubOnce">
+    /// true 表示用户本次手动切到 GitHub 备选通道；仅影响这一次检查与随后的下载选择。
+    /// 默认 false 时始终优先从 Gitee 下载；只有 Gitee 缺失该版本附件时才回退 GitHub。
+    /// </param>
+    public static async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default, bool preferGitHubOnce = false)
     {
         Exception? lastError = null;
-        UpdateRelease? bestOverall = null;
-        var bestSource = string.Empty;
+        var bestBySource = new Dictionary<string, UpdateRelease>(StringComparer.OrdinalIgnoreCase);
         var anySourceSucceeded = false;
 
-        // 同时检查 Gitee 与 GitHub，取两边可用版本中最高的一个；
-        // 不能只看 Gitee：如果 Gitee 同步延迟或某次发布缺失，客户端会误判“已是最新”。
+        // 同时检查 Gitee 与 GitHub 的版本号，确定“最新版本”；
+        // 但下载通道默认始终选 Gitee，GitHub 只在用户本次手动切换（或 Gitee 缺失附件）时使用。
         foreach (var (source, url) in new[]
                  {
                      ("Gitee", GiteeReleasesUrl),
@@ -218,10 +221,9 @@ public static class UpdateService
                         continue;
                     }
 
-                    if (bestOverall is null || release.Version > bestOverall.Version)
+                    if (!bestBySource.TryGetValue(source, out var current) || release.Version > current.Version)
                     {
-                        bestOverall = release;
-                        bestSource = source;
+                        bestBySource[source] = release;
                     }
                 }
             }
@@ -240,11 +242,44 @@ public static class UpdateService
             throw new InvalidOperationException("无法连接更新服务器，请检查网络后重试。", lastError);
         }
 
+        if (bestBySource.Count == 0)
+        {
+            return new UpdateCheckResult
+            {
+                CurrentVersion = CurrentVersion,
+                Release = null,
+                Source = "Gitee / GitHub"
+            };
+        }
+
+        var targetVersion = bestBySource.Values.Max(r => r.Version);
+        UpdateRelease? chosen = null;
+
+        if (preferGitHubOnce &&
+            bestBySource.TryGetValue("GitHub", out var githubPreferred) &&
+            githubPreferred.Version == targetVersion)
+        {
+            chosen = githubPreferred;
+        }
+        else if (bestBySource.TryGetValue("Gitee", out var gitee) && gitee.Version == targetVersion)
+        {
+            chosen = gitee;
+        }
+        else if (bestBySource.TryGetValue("GitHub", out var githubFallback) && githubFallback.Version == targetVersion)
+        {
+            // Gitee 还没有同步出该版本的安装包时，才兜底走 GitHub，并在来源里如实标注。
+            chosen = githubFallback;
+        }
+        else
+        {
+            chosen = bestBySource.Values.OrderByDescending(r => r.Version).First();
+        }
+
         return new UpdateCheckResult
         {
             CurrentVersion = CurrentVersion,
-            Release = bestOverall,
-            Source = bestSource
+            Release = chosen,
+            Source = chosen?.Source ?? "Gitee / GitHub"
         };
     }
 
@@ -402,32 +437,26 @@ public static class UpdateService
 
         try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
 
-        long total = release.Size;
-        long downloaded = 0;
-        progress?.Report(new UpdateDownloadProgress(0, total, 0, "正在连接更新服务器"));
-
-        using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
+        long downloaded;
+        try
         {
-            request.Headers.UserAgent.ParseAdd(UserAgent + "/" + CurrentVersionText);
-            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            if (response.Content.Headers.ContentLength is { } length && length > 0)
-            {
-                total = length;
-            }
-
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await using var target = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-            var buffer = new byte[81920];
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                downloaded += read;
-                var percent = total > 0 ? Math.Min(99.9, downloaded * 100.0 / total) : 0;
-                progress?.Report(new UpdateDownloadProgress(downloaded, total, percent, "正在下载更新包"));
-            }
+            var userAgent = UserAgent + "/" + CurrentVersionText;
+            downloaded = await SegmentedDownloader.DownloadAsync(
+                uri,
+                partPath,
+                release.Size,
+                userAgent,
+                (bytes, total, phase) =>
+                {
+                    var percent = total > 0 ? Math.Min(99.9, bytes * 100.0 / total) : 0;
+                    progress?.Report(new UpdateDownloadProgress(bytes, total, percent, phase));
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+            throw;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -444,9 +473,14 @@ public static class UpdateService
             throw new InvalidDataException($"更新包大小不一致（期望 {release.Size}，实际 {downloaded}），已取消。");
         }
 
+        if (!File.Exists(partPath))
+        {
+            throw new InvalidDataException("下载器没有生成更新包临时文件，已取消。");
+        }
+
         File.Move(partPath, finalPath, overwrite: true);
 
-        progress?.Report(new UpdateDownloadProgress(downloaded, total, 99.9, "正在校验更新包签名"));
+        progress?.Report(new UpdateDownloadProgress(downloaded, downloaded, 99.9, "正在校验更新包签名"));
         var pin = AppSettings.Current.TrustedPublisherThumbprint;
         var described = AuthenticodeTrust.Describe(finalPath, pin);
         if (!described.Signed || !described.Pinned)
@@ -459,7 +493,7 @@ public static class UpdateService
 
         AuditLog.Write("update", "downloaded", true,
             $"version={release.VersionText} file={fileName} bytes={downloaded} signer={described.Subject} thumb={described.Thumbprint}");
-        progress?.Report(new UpdateDownloadProgress(downloaded, total, 100, "签名校验通过"));
+        progress?.Report(new UpdateDownloadProgress(downloaded, downloaded, 100, "签名校验通过"));
         return finalPath;
     }
 

@@ -17,6 +17,7 @@ public sealed partial class SettingsPage : Page
     private CancellationTokenSource? _updateCts;
     private bool _checkingUpdate;
     private bool _installingUpdate;
+    private bool _preferGitHubOnce;
 
     public SettingsPage()
     {
@@ -57,6 +58,18 @@ public sealed partial class SettingsPage : Page
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync();
 
+    private async void SwitchChannel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_checkingUpdate || _installingUpdate)
+        {
+            return;
+        }
+
+        _preferGitHubOnce = true;
+        UpdateStatusText.Text = "已切换到 GitHub 备选通道（仅本次生效，之后自动恢复 Gitee）…";
+        await CheckForUpdatesAsync();
+    }
+
     private async Task CheckForUpdatesAsync()
     {
         if (_checkingUpdate || _installingUpdate)
@@ -64,8 +77,13 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
+        // 备选通道只消费一次：本次检查/下载完成后，后续检查立即恢复默认的 Gitee。
+        var preferGitHub = _preferGitHubOnce;
+        _preferGitHubOnce = false;
+
         _checkingUpdate = true;
         CheckUpdateButton.IsEnabled = false;
+        SwitchChannelButton.IsEnabled = false;
         UpdateActionPanel.Visibility = Visibility.Collapsed;
         UpdateProgress.Visibility = Visibility.Collapsed;
         UpdateProgress.Value = 0;
@@ -75,15 +93,19 @@ public sealed partial class SettingsPage : Page
 
         try
         {
-            var result = await UpdateService.CheckAsync();
+            var result = await UpdateService.CheckAsync(preferGitHubOnce: preferGitHub);
             if (!result.HasUpdate || result.Release is null)
             {
-                UpdateStatusText.Text = $"已是最新版本 v{UpdateService.CurrentVersionText}（检查源：{result.Source}）。";
+                var channelNote = preferGitHub ? "，本次已走 GitHub 备选通道，下次恢复 Gitee" : string.Empty;
+                UpdateStatusText.Text = $"已是最新版本 v{UpdateService.CurrentVersionText}（检查源：{result.Source}{channelNote}）。";
                 return;
             }
 
             _pendingUpdate = result.Release;
-            UpdateStatusText.Text = $"发现新版本 v{_pendingUpdate.VersionText}（当前 v{UpdateService.CurrentVersionText}，来源：{_pendingUpdate.Source}）";
+            var sourceNote = preferGitHub && string.Equals(_pendingUpdate.Source, "GitHub", StringComparison.OrdinalIgnoreCase)
+                ? "，GitHub 备选通道仅本次生效"
+                : string.Empty;
+            UpdateStatusText.Text = $"发现新版本 v{_pendingUpdate.VersionText}（当前 v{UpdateService.CurrentVersionText}，来源：{_pendingUpdate.Source}{sourceNote}）";
             var notes = string.IsNullOrWhiteSpace(_pendingUpdate.Notes)
                 ? "（该版本未提供更新说明）"
                 : _pendingUpdate.Notes.Trim();
@@ -106,6 +128,7 @@ public sealed partial class SettingsPage : Page
         {
             _checkingUpdate = false;
             CheckUpdateButton.IsEnabled = true;
+            SwitchChannelButton.IsEnabled = true;
         }
 
         if (autoInstall && _pendingUpdate is not null)
@@ -148,6 +171,7 @@ public sealed partial class SettingsPage : Page
         _installingUpdate = true;
         _updateCts = new CancellationTokenSource();
         CheckUpdateButton.IsEnabled = false;
+        SwitchChannelButton.IsEnabled = false;
         InstallUpdateButton.IsEnabled = false;
         CancelUpdateButton.Visibility = Visibility.Visible;
         UpdateProgress.Visibility = Visibility.Visible;
@@ -193,6 +217,7 @@ public sealed partial class SettingsPage : Page
             _updateCts?.Dispose();
             _updateCts = null;
             CheckUpdateButton.IsEnabled = true;
+            SwitchChannelButton.IsEnabled = true;
             InstallUpdateButton.IsEnabled = true;
             CancelUpdateButton.Visibility = Visibility.Collapsed;
         }

@@ -37,7 +37,7 @@ public static class AuthenticodeTrust
     private const int TrustEUntrustedRoot = unchecked((int)0x800B0109);
     private const int TrustEBadDigest = unchecked((int)0x80096010);
 
-    private static readonly ConcurrentDictionary<string, (long Length, long Ticks, bool Ok, string Subject, string Thumbprint)> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (long Length, long Ticks, string Pin, bool Ok, string Subject, string Thumbprint)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
     private const int CacheLimit = 32768;
 
@@ -79,7 +79,8 @@ public static class AuthenticodeTrust
             var info = new FileInfo(path);
             if (Cache.TryGetValue(path, out var cached) &&
                 cached.Length == info.Length &&
-                cached.Ticks == info.LastWriteTimeUtc.Ticks)
+                cached.Ticks == info.LastWriteTimeUtc.Ticks &&
+                string.Equals(cached.Pin, pin, StringComparison.Ordinal))
             {
                 signerSubject = cached.Subject;
                 return cached.Ok;
@@ -88,7 +89,7 @@ public static class AuthenticodeTrust
             var ok = Verify(path, pin, out var subject, out var thumbprint);
             if (Cache.Count < CacheLimit)
             {
-                Cache[path] = (info.Length, info.LastWriteTimeUtc.Ticks, ok, subject, thumbprint);
+                Cache[path] = (info.Length, info.LastWriteTimeUtc.Ticks, pin, ok, subject, thumbprint);
             }
             signerSubject = subject;
             return ok;
@@ -132,16 +133,146 @@ public static class AuthenticodeTrust
         }
     }
 
+    private static readonly Lazy<string[]> CatalogRoots = new(() =>
+    {
+        var roots = new List<string>();
+        void Add(Environment.SpecialFolder folder)
+        {
+            try
+            {
+                var p = Environment.GetFolderPath(folder);
+                if (!string.IsNullOrWhiteSpace(p))
+                {
+                    roots.Add(EnsureTrailingSeparator(Path.GetFullPath(p)));
+                }
+            }
+            catch { }
+        }
+
+        Add(Environment.SpecialFolder.Windows);
+        Add(Environment.SpecialFolder.System);
+        Add(Environment.SpecialFolder.SystemX86);
+        try
+        {
+            var win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            if (!string.IsNullOrWhiteSpace(win))
+            {
+                roots.Add(EnsureTrailingSeparator(Path.Combine(win, "WinSxS")));
+                roots.Add(EnsureTrailingSeparator(Path.Combine(win, "servicing")));
+                roots.Add(EnsureTrailingSeparator(Path.Combine(win, "Microsoft.NET")));
+                roots.Add(EnsureTrailingSeparator(Path.Combine(win, "SystemApps")));
+            }
+
+            // WindowsApps 里的商店应用有些只有目录签名；只把这两个微软目录纳入昂贵的 catalog 查询，
+            // 避免对 Program Files 下成千上万个普通第三方未签名文件逐个做整文件哈希 + 系统目录枚举。
+            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (!string.IsNullOrWhiteSpace(programFiles))
+            {
+                roots.Add(EnsureTrailingSeparator(Path.Combine(programFiles, "WindowsApps")));
+            }
+        }
+        catch { }
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    });
+
+    private static string EnsureTrailingSeparator(string path) =>
+        path.EndsWith(Path.DirectorySeparatorChar) ? path : path + Path.DirectorySeparatorChar;
+
+    /// <summary>只有 Windows / Program Files 等系统位置才值得做昂贵的 Microsoft 目录签名查询。</summary>
+    private static bool IsCatalogCandidate(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            foreach (var root in CatalogRoots.Value)
+            {
+                if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    /// <summary>快速读取 PE 安全目录表，判断文件是否带有内嵌 Authenticode 签名（不解析证书、不验链）。</summary>
+    private static bool HasEmbeddedSignature(string path)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length < 0x40)
+            {
+                return false;
+            }
+
+            using var br = new BinaryReader(fs, System.Text.Encoding.ASCII, leaveOpen: true);
+            fs.Position = 0x3C;
+            var peOffset = br.ReadInt32();
+            if (peOffset <= 0 || peOffset + 24L > fs.Length)
+            {
+                return false;
+            }
+
+            fs.Position = peOffset;
+            if (br.ReadUInt32() != 0x00004550)
+            {
+                return false;
+            }
+
+            fs.Position = peOffset + 24L;
+            var magic = br.ReadUInt16();
+            var dataDirOffset = magic switch
+            {
+                0x20b => 112, // PE32+
+                0x10b => 96,  // PE32
+                _ => -1
+            };
+            if (dataDirOffset < 0)
+            {
+                return false;
+            }
+
+            // 可选头 DataDirectory[4] = Security（Certificate Table），由 8 字节的 Offset/Size 组成
+            var securityEntry = peOffset + 24L + dataDirOffset + 4 * 8;
+            if (securityEntry + 8 > fs.Length)
+            {
+                return false;
+            }
+
+            fs.Position = securityEntry;
+            var offset = br.ReadUInt32();
+            var size = br.ReadUInt32();
+            return offset > 0 && size > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static bool Verify(string path, string pin, out string subject, out string thumbprint)
     {
         subject = string.Empty;
         thumbprint = string.Empty;
 
-        var status = VerifyTrust(path);
+        // 快速路径：绝大多数第三方 EXE/DLL 没有内嵌签名，也不在系统目录里。
+        // 对它们跳过 WinVerifyTrust 和整文件哈希目录查询，直接交给模型扫描；
+        // 这只影响“是否跳过模型”的速度，不会把可疑文件放行。
+        var hasEmbedded = HasEmbeddedSignature(path);
+        var catalogCandidate = IsCatalogCandidate(path);
+        if (!hasEmbedded && !catalogCandidate)
+        {
+            Interlocked.Increment(ref _unsignedOrBroken);
+            return false;
+        }
+
+        var status = hasEmbedded ? VerifyTrust(path) : TrustENoSignature;
         var haveEmbedded = false;
 
         // 1) 内嵌 Authenticode 签名：本程序钉死指纹，或微软签名（要求证书链完全可信）
-        if (status == 0 || status == TrustEUntrustedRoot)
+        if (hasEmbedded && (status == 0 || status == TrustEUntrustedRoot))
         {
             haveEmbedded = TryGetSigner(path, out var embeddedSubject, out var embeddedThumbprint);
             if (haveEmbedded)
@@ -165,7 +296,7 @@ public static class AuthenticodeTrust
 
         // 2) 目录签名（.cat）：Windows 系统目录里大量文件只有目录签名，没有内嵌签名。
         //    这里校验文件哈希属于系统目录中的某个目录、目录签名链可信，且签名者 O=Microsoft Corporation。
-        if (TryVerifyMicrosoftCatalog(path, out var catalogSubject, out var catalogThumbprint))
+        if (catalogCandidate && TryVerifyMicrosoftCatalog(path, out var catalogSubject, out var catalogThumbprint))
         {
             subject = catalogSubject;
             thumbprint = catalogThumbprint;

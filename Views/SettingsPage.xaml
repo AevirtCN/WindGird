@@ -507,7 +507,7 @@
                                   IsOn="{x:Bind ViewModel.AvoidClassIslandOverlap, Mode=TwoWay}" />
 
                     <StackPanel Spacing="6">
-                        <TextBlock Text="OneSync 技术（V1.5.1 Beta）" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="OneSync 技术（V1.5.2 Beta）" FontSize="13" FontWeight="SemiBold" />
                         <ToggleSwitch Header="网页防护（导航前拦截钓鱼 / 恶意下载页）"
                                       OnContent="已开启：Edge 扩展在导航前询问本机规则，命中即显示本地拦截页"
                                       OffContent="已关闭：只保留下载前预检"
@@ -586,7 +586,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.5.1 Beta（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.5.2 Beta（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -630,8 +630,12 @@
                                                TextWrapping="Wrap"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
-                                <Button x:Name="CheckUpdateButton" Grid.Column="1" VerticalAlignment="Center"
-                                        Content="检查更新" Click="CheckUpdate_Click" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button x:Name="SwitchChannelButton" Click="SwitchChannel_Click"
+                                            Content="切换 GitHub（仅本次）" />
+                                    <Button x:Name="CheckUpdateButton"
+                                            Content="检查更新" Click="CheckUpdate_Click" />
+                                </StackPanel>
                             </Grid>
 
                             <ProgressBar x:Name="UpdateProgress" Visibility="Collapsed"
@@ -662,7 +666,7 @@
                                            TextWrapping="Wrap"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
-                            <TextBlock Text="更新包只接受由 WindGird 发布证书签发的标准版安装包；下载后会先校验体积与 Authenticode 签名，再请求管理员权限静默覆盖安装。默认每 5 分钟后台检查一次；修改策略后点击“保存设置”，下一次后台检查起生效。"
+                            <TextBlock Text="更新包只接受由 WindGird 发布证书签发的标准版安装包；下载后会先校验体积与 Authenticode 签名，再请求管理员权限静默覆盖安装。默认始终从 Gitee 下载；“切换 GitHub（仅本次）”只对本次检查/下载生效，之后自动恢复 Gitee。下载器内置 16 连接、64 分段并行下载，断线后每 1 秒自动无限重连（Gitee 附件服务器不支持分段时自动改为单连接无限重连）。默认每 5 分钟后台检查一次；修改策略后点击“保存设置”，下一次后台检查起生效。"
                                        FontSize="10.5"
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

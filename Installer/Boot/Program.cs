@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -29,11 +30,29 @@ internal static class Program
         }
 
         var silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
+        var updateMode = HasUpdateMode(args);
         // --silent 由 Boot 自己消费，其余参数（--dir / --launch 等）原样透传给安装向导。
         var forward = args.Where(a => !a.Equals("--silent", StringComparison.OrdinalIgnoreCase)).ToArray();
-        var form = new BootForm(silent: silent, forwardArgs: forward);
+        // OTA 更新虽然在安装向导层是 silent（无人值守），但引导器必须把实时进度显示给用户，
+        // 否则用户只看到 WindGird 退出后长时间毫无动静。
+        var showWindow = !silent || updateMode;
+        var form = new BootForm(silent: silent, forwardArgs: forward, showWindow: showWindow);
         Application.Run(form);
         return form.ExitCode;
+    }
+
+    private static bool HasUpdateMode(string[] args)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (args[i].Equals("--install-mode", StringComparison.OrdinalIgnoreCase) &&
+                args[i + 1].Equals("update", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int Verify()
@@ -62,13 +81,14 @@ internal sealed class BootForm : Form
 
 #if DEV_EDITION
     private const string EditionTitle = "WindGird For Development";
-    private const string EditionSubTitle = "For Development · 1.5.1 Beta · 内核驱动 + 测试签名";
+    private const string EditionSubTitle = "For Development · 1.5.2 Beta · 内核驱动 + 测试签名";
 #else
     private const string EditionTitle = "WindGird Plus";
-    private const string EditionSubTitle = "安装程序 1.5.1 Beta";
+    private const string EditionSubTitle = "安装程序 1.5.2 Beta";
 #endif
 
     private readonly bool _silent;
+    private readonly bool _showWindow;
     private readonly string[] _forwardArgs;
 
     public int ExitCode { get; private set; }
@@ -83,9 +103,10 @@ internal sealed class BootForm : Form
     private string _detail = string.Empty;
     private bool _failed;
 
-    public BootForm(bool silent, string[]? forwardArgs = null)
+    public BootForm(bool silent, string[]? forwardArgs = null, bool? showWindow = null)
     {
         _silent = silent;
+        _showWindow = showWindow ?? !silent;
         _forwardArgs = forwardArgs ?? Array.Empty<string>();
 
         Text = EditionTitle + " 安装程序";
@@ -94,7 +115,7 @@ internal sealed class BootForm : Form
         ClientSize = new Size(520, 296);
         BackColor = Color.FromArgb(246, 248, 252);
         DoubleBuffered = true;
-        ShowInTaskbar = !silent;
+        ShowInTaskbar = _showWindow;
         Opacity = 0;
 
         // 任务栏与 Alt-Tab 图标：从内嵌的 WindGird.ico 加载，避免显示默认的 WPF/WinForms 占位图标。
@@ -151,7 +172,7 @@ internal sealed class BootForm : Form
 
         Shown += (_, _) =>
         {
-            if (_silent)
+            if (!_showWindow)
             {
                 Hide();
                 _ = Task.Run(RunAsync);
@@ -324,6 +345,65 @@ internal sealed class BootForm : Form
         });
     }
 
+    private bool _updateProgressMode => _silent && _showWindow;
+
+    /// <summary>解包阶段在总进度中的占比：OTA 更新窗口在 0~0.54，后续交给安装向导进度文件到 1.0。</summary>
+    private double MapExtractionProgress(double fraction)
+    {
+        fraction = Clamp(fraction, 0, 1);
+        return _updateProgressMode
+            ? 0.035 + fraction * 0.50
+            : 0.045 + fraction * 0.93;
+    }
+
+    private static double MapSetupProgress(double fraction)
+    {
+        // SetupEngine 从 0.48（外部载荷已解压）开始，最终到 1.0。
+        fraction = Clamp(fraction, 0.45, 1.0);
+        return 0.55 + (fraction - 0.45) / 0.55 * 0.44;
+    }
+
+    private sealed class SetupProgress
+    {
+        public double? Fraction { get; set; }
+        public bool IsError { get; set; }
+        public string Message { get; set; } = string.Empty;
+    }
+
+    private static SetupProgress? ReadSetupProgress(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var lines = File.ReadAllLines(path);
+            if (lines.Length < 2)
+            {
+                return null;
+            }
+
+            var header = lines[0].Split('|');
+            if (header.Length < 2)
+            {
+                return null;
+            }
+
+            double? fraction = double.TryParse(header[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var f)
+                ? f
+                : null;
+            var isError = header[1] == "1";
+            return new SetupProgress { Fraction = fraction, IsError = isError, Message = lines[1] };
+        }
+        catch
+        {
+            // 安装向导正在替换进度文件时可能瞬间读失败，下一次轮询再读。
+            return null;
+        }
+    }
+
     private async Task RunAsync()
     {
         string? workDir = null;
@@ -353,11 +433,12 @@ internal sealed class BootForm : Form
                 }
 
                 lastCopyTick = tick;
-                SetStatus("正在释放安装核心…", 0.005 + copied * 0.035,
+                var copyEnd = _updateProgressMode ? 0.025 : 0.035;
+                SetStatus("正在释放安装核心…", 0.005 + copied * copyEnd,
                     $"已写入 {copied * 100:0}% · 正在准备解压");
             });
 
-            SetStatus("正在解包安装文件…", 0.045, "正在读取压缩包目录…");
+            SetStatus("正在解包安装文件…", MapExtractionProgress(0), "正在读取压缩包目录…");
 
             var clock = Stopwatch.StartNew();
             var samples = new List<(double T, double F)>();
@@ -402,7 +483,7 @@ internal sealed class BootForm : Form
                     detail = FormatEta(eta);
                 }
 
-                SetStatus("正在解包安装文件…", 0.045 + fraction * 0.93, detail);
+                SetStatus("正在解包安装文件…", MapExtractionProgress(fraction), detail);
             }));
 
             if (!ok)
@@ -410,7 +491,8 @@ internal sealed class BootForm : Form
                 throw new InvalidOperationException("解包失败，安装包可能已损坏。");
             }
 
-            SetStatus("正在启动安装向导…", 0.99, "马上就好");
+            SetStatus(_updateProgressMode ? "正在启动安装程序…" : "正在启动安装向导…",
+                _updateProgressMode ? 0.55 : 0.99, "马上就好");
 
             // 可选：主程序载荷的再解包交给安装向导自己做
 
@@ -422,7 +504,8 @@ internal sealed class BootForm : Form
                 throw new InvalidOperationException("安装包不完整：找不到 installer\\WindGirdSetup.exe 或 WindGirdSetup.dll。");
             }
 
-            SetStatus("正在启动安装向导…", 1.0, "安装文件已就绪");
+            SetStatus(_updateProgressMode ? "正在准备覆盖安装…" : "正在启动安装向导…",
+                _updateProgressMode ? 0.56 : 1.0, "安装文件已就绪");
 
             var args = $"--payload-dir \"{workDir}\"";
             if (_silent)
@@ -437,7 +520,16 @@ internal sealed class BootForm : Form
 
             if (_silent)
             {
-                // OTA / 无人值守：不显示任何界面，等安装向导结束并把退出码带回去。
+                // OTA 更新：通过进度文件接收安装向导的实时阶段与百分比，显示在引导器窗口里。
+                // 普通无人值守 --silent 不传进度文件，保持完全无窗口。
+                string? progressFile = null;
+                if (_updateProgressMode)
+                {
+                    progressFile = Path.Combine(rootDir, $"progress-{Process.GetCurrentProcess().Id}.txt");
+                    try { if (File.Exists(progressFile)) File.Delete(progressFile); } catch { }
+                    args += $" --progress-file \"{progressFile}\"";
+                }
+
                 using var silentWizard = Process.Start(new ProcessStartInfo(setupExe)
                 {
                     UseShellExecute = false,
@@ -451,8 +543,56 @@ internal sealed class BootForm : Form
                     throw new InvalidOperationException("无法启动安装向导进程。");
                 }
 
+                if (!_updateProgressMode || progressFile is null)
+                {
+                    silentWizard.WaitForExit();
+                    ExitCode = silentWizard.ExitCode;
+                    Post(Close);
+                    return;
+                }
+
+                var lastMessage = "正在准备覆盖安装…";
+                var lastFraction = 0.56;
+                var installClock = Stopwatch.StartNew();
+                while (!silentWizard.WaitForExit(120))
+                {
+                    var snapshot = ReadSetupProgress(progressFile);
+                    if (snapshot is not null)
+                    {
+                        lastMessage = snapshot.Message;
+                        if (snapshot.Fraction is { } f)
+                        {
+                            lastFraction = MapSetupProgress(f);
+                        }
+                    }
+
+                    var elapsed = $"{installClock.Elapsed.Minutes:00}:{installClock.Elapsed.Seconds:00}";
+                    SetStatus("正在安装更新…", Math.Max(lastFraction, 0.56), $"{lastMessage} · 已用时 {elapsed}");
+                }
+
                 silentWizard.WaitForExit();
                 ExitCode = silentWizard.ExitCode;
+                if (ExitCode != 0)
+                {
+                    var failMessage = lastMessage;
+                    Post(() =>
+                    {
+                        _failed = true;
+                        _progress = 1;
+                        _status = "安装更新失败";
+                        _detail = failMessage;
+                        Invalidate();
+                        MessageBox.Show(this,
+                            "更新安装失败：\n\n" + failMessage + "\n\n日志：" +
+                            Path.Combine(Path.GetTempPath(), "WindGirdSetup-cli.log"),
+                            EditionTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        Close();
+                    });
+                    return;
+                }
+
+                SetStatus("安装完成，正在启动新版本…", 1.0, "马上就好");
+                await Task.Delay(350);
                 Post(Close);
                 return;
             }
@@ -488,7 +628,7 @@ internal sealed class BootForm : Form
                 _detail = ex.Message;
                 Invalidate();
 
-                if (!_silent)
+                if (_showWindow)
                 {
                     MessageBox.Show(this, "无法启动安装程序：\n\n" + ex.Message, EditionTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
@@ -586,11 +726,27 @@ internal sealed class BootForm : Form
         var stderrTask = process.StandardError.ReadToEndAsync();
 
         progress?.Invoke(0, 0, totalBytes);
+        var measureClock = Stopwatch.StartNew();
+        long measured = 0;
+        long lastMeasureTick = -1000;
+        var lastEmitted = -1d;
         while (!process.WaitForExit(150))
         {
-            var done = totalBytes > 0 ? MeasureDirectoryBytes(dest) : 0;
-            var fraction = totalBytes > 0 ? Math.Min(0.999, done / (double)totalBytes) : lastPct;
-            progress?.Invoke(fraction, done, totalBytes);
+            // 递归统计目标目录字节数在文件很多时本身就很费 I/O：从每 150ms 降到每 700ms 一次，
+            // 7z 的百分比仍持续解析，进度条不会再因为采样本身拖慢解压。
+            var tick = measureClock.ElapsedMilliseconds;
+            if (tick - lastMeasureTick >= 700)
+            {
+                measured = totalBytes > 0 ? MeasureDirectoryBytes(dest) : 0;
+                lastMeasureTick = tick;
+            }
+
+            var fraction = totalBytes > 0 ? Math.Min(0.999, measured / (double)totalBytes) : lastPct;
+            if (fraction - lastEmitted >= 0.0005 || fraction >= 0.999)
+            {
+                lastEmitted = fraction;
+                progress?.Invoke(fraction, measured, totalBytes);
+            }
         }
 
         process.WaitForExit();

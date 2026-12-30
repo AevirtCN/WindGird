@@ -1770,11 +1770,14 @@ public sealed class ScanEngine
         _currentFile = string.Empty;
         EmitProgress($"批量校验文件签名（0/{total}）…", force: true);
 
+        // WinVerifyTrust / 目录签名查询是 I/O + CPU 混合型；旧版固定 2 路并发在 HDD 和老机器上非常慢。
+        // 提到 4~12 路并发（按 CPU 核数），同时配合下面的信任结果缓存，第二次扫描几乎不用重验。
+        var signatureParallel = WgCompat.Clamp(Environment.ProcessorCount, 4, 12);
         await Task.Run(() =>
         {
             var options = new ParallelOptions
             {
-                MaxDegreeOfParallelism = 2,
+                MaxDegreeOfParallelism = signatureParallel,
                 CancellationToken = ct
             };
 
@@ -1785,15 +1788,29 @@ public sealed class ScanEngine
                 {
                     // 已命中增量扫描缓存的干净文件直接留给分析阶段走缓存，不必再做一次 WinVerifyTrust。
                     var skipSignature = false;
+                    long fiLength = 0;
+                    long fiTicks = 0;
+                    var haveFi = false;
                     if (_req.EnableCache && !item.Force)
                     {
                         try
                         {
                             var fi = new FileInfo(item.Path);
-                            if (fi.Exists && ScanCache.TryGetClean(item.Path, fi.Length, fi.LastWriteTimeUtc.Ticks,
-                                    _model.Id, _req.Threshold, CachePolicy, out _))
+                            if (fi.Exists)
                             {
-                                skipSignature = true;
+                                fiLength = fi.Length;
+                                fiTicks = fi.LastWriteTimeUtc.Ticks;
+                                haveFi = true;
+                                if (ScanCache.TryGetClean(item.Path, fiLength, fiTicks,
+                                        _model.Id, _req.Threshold, CachePolicy, out _))
+                                {
+                                    skipSignature = true;
+                                }
+                                else if (ScanCache.TryGetTrusted(item.Path, fiLength, fiTicks, pin, out var cachedSigner))
+                                {
+                                    trustedPaths[item.Path] = cachedSigner ?? string.Empty;
+                                    skipSignature = true;
+                                }
                             }
                         }
                         catch
@@ -1806,6 +1823,17 @@ public sealed class ScanEngine
                         AuthenticodeTrust.IsTrustedPublisher(item.Path, pin, out var signer))
                     {
                         trustedPaths[item.Path] = signer ?? string.Empty;
+                        if (_req.EnableCache && !item.Force && haveFi)
+                        {
+                            try
+                            {
+                                ScanCache.PutTrusted(item.Path, fiLength, fiTicks, pin, signer ?? string.Empty);
+                            }
+                            catch
+                            {
+                                // 信任缓存写入失败不影响扫描
+                            }
+                        }
                     }
                 }
                 catch

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace WindGird.Setup.Services;
@@ -19,11 +21,53 @@ internal static class Cli
     {
         var log = new StringBuilder();
         var logPath = Path.Combine(Path.GetTempPath(), "WindGirdSetup-cli.log");
+        var gate = new object();
+        var progressFile = (string?)null;
+        long lastProgressFileWrite = -1000;
 
         void Say(string message)
         {
-            Console.WriteLine(message);
-            log.AppendLine(message);
+            lock (gate)
+            {
+                Console.WriteLine(message);
+                log.AppendLine(message);
+            }
+        }
+
+        void WriteProgressFile(ProgressReport report)
+        {
+            var path = progressFile;
+            if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(report.Message))
+            {
+                return;
+            }
+
+            var now = Environment.TickCount64;
+            lock (gate)
+            {
+                var force = report.IsError || report.Fraction is >= 1.0 || report.Fraction is <= 0.0;
+                if (!force && now - lastProgressFileWrite < 100)
+                {
+                    return;
+                }
+
+                lastProgressFileWrite = now;
+                try
+                {
+                    var fraction = report.Fraction is { } f
+                        ? f.ToString("0.####", CultureInfo.InvariantCulture)
+                        : string.Empty;
+                    var message = report.Message.Replace("\r", " ").Replace("\n", " ");
+                    var body = fraction + "|" + (report.IsError ? "1" : "0") + "\n" + message;
+                    var temp = path + ".tmp";
+                    File.WriteAllText(temp, body, Encoding.UTF8);
+                    File.Move(temp, path, overwrite: true);
+                }
+                catch
+                {
+                    // 进度文件仅用于引导器展示，写入失败不影响安装
+                }
+            }
         }
 
         try
@@ -35,6 +79,7 @@ internal static class Cli
                 Say("  --verify                         只验证内嵌载荷能否完整解开");
                 Say("  --silent [--dir 路径] [--install-mode update|fresh] [--backup-dir 目录]");
                 Say("           [--no-cert] [--no-desk] [--no-menu] [--launch]");
+                Say("           [--progress-file 路径]  把实时进度写到文件，供 OTA 引导器显示");
                 Say("  --uninstall [--dir 路径]");
                 Say("  --restore-config 备份.bin        从 .bin 配置备份恢复用户配置");
                 Say("  --backup-config 目录            立刻把当前用户配置备份为 .bin");
@@ -61,6 +106,9 @@ internal static class Cli
                         break;
                     case "--install-mode" when i + 1 < args.Length:
                         options.InstallMode = args[++i].Trim().ToLowerInvariant() == "fresh" ? "fresh" : "update";
+                        break;
+                    case "--progress-file" when i + 1 < args.Length:
+                        progressFile = args[++i];
                         break;
                     case "--backup-dir" when i + 1 < args.Length:
                         options.BackupDir = args[++i];
@@ -93,11 +141,12 @@ internal static class Cli
                 }
             }
 
-            var progress = new Progress<ProgressReport>(r =>
+            var progress = new InlineProgress<ProgressReport>(r =>
             {
                 if (!string.IsNullOrEmpty(r.Message))
                 {
                     Say($"[{DateTime.Now:HH:mm:ss}] {(r.Fraction is { } f ? $"{f * 100,5:0.0}% " : string.Empty)}{r.Message}");
+                    WriteProgressFile(r);
                 }
             });
 
@@ -258,8 +307,13 @@ internal static class Cli
         }
         finally
         {
-            try { File.WriteAllText(logPath, log.ToString(), Encoding.UTF8); } catch { }
+            try { lock (gate) { File.WriteAllText(logPath, log.ToString(), Encoding.UTF8); } } catch { }
         }
+    }
+
+    private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 }
 

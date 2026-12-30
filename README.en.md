@@ -1,10 +1,16 @@
-# WindGird Plus 1.5.1
+# WindGird Plus 1.5.2
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.5.1 Beta (glass fix)
+## Release notes — V1.5.2 Beta
+
+- **Faster scans**: the signature prefilter no longer hashes every unsigned third-party file or queries the system catalog for non-system paths; trusted signature results are cached locally so repeat scans skip re-verification; signature prefilter concurrency rises from 2 to 4–12 workers and Balanced/Fast model worker counts are higher.
+- **OTA downloader**: built-in 16-connection, 64-segment parallel downloader with infinite 1-second retries and resume. Gitee stays the default; a one-shot "Switch to GitHub (this once)" button is added to Settings. Gitee's attachment CDN currently ignores Range requests, so that channel automatically falls back to a single connection with infinite retry.
+- **Faster OTA install with live progress**: the setup CLI writes stage and percentage to a progress file; the Boot progress window is shown again for OTA updates; update installs copy files with up to 4 parallel workers and skip unchanged files by length + timestamp instead of hashing every file; payload extraction polls directory size less often.
+
+## V1.5.1 Beta (glass fix)
 
 - Fixes the white opaque window when Frost Intensity is 0%: the system Acrylic backdrop is now always attached and only made nearly transparent, so desktop blur remains visible at every frost level.
 - Toggling "Global Liquid Glass" in Settings now attaches or releases the backdrop immediately without restarting.
@@ -18,7 +24,7 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 - Silent virus-family classifier (ransomware, worm, downloader, dropper, backdoor, miner, stealer, adware, rootkit) as extra evidence without changing verdicts.
 - Private OneSync virtual VRAM pool (off by default): when dedicated VRAM reaches 85%, up to 256 MB of idle RAM mirrors WindGird model segments; no fake VRAM reporting or driver modification.
 - Protection recording (off by default): 2 fps in-memory 10-second ring for full screen + foreground app; saves MJPEG AVI on risky actions with a non-removable watermark and live action overlay/timeline.
-- Version unified at `1.5.0 Beta` (superseded by `1.5.1 Beta`).
+- Version unified at `1.5.0 Beta` (superseded by `1.5.2 Beta`).
 
 ## Previous release — V1.3.8
 

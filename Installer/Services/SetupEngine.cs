@@ -474,8 +474,6 @@ internal static class SetupEngine
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(target);
-        var copied = 0;
-        var skipped = 0;
 
         foreach (var dir in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
         {
@@ -500,10 +498,23 @@ internal static class SetupEngine
 
         long doneBytes = 0;
         var filesDone = 0;
+        var copied = 0;
+        var skipped = 0;
         var totalFiles = files.Length;
+
+        void Report() =>
+            onProgress?.Invoke(Interlocked.Read(ref doneBytes), totalBytes, Volatile.Read(ref filesDone), totalFiles);
+
         onProgress?.Invoke(0, totalBytes, 0, totalFiles);
 
-        foreach (var file in files)
+        // 并行写文件（最多 4 路），既能让大量小文件在 SSD 上明显提速，又不会把机械硬盘搞成随机写。
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 4),
+            CancellationToken = cancellationToken
+        };
+
+        Parallel.ForEach(files, options, file =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var rel = Path.GetRelativePath(source, file);
@@ -522,24 +533,29 @@ internal static class SetupEngine
 
             if (incremental && File.Exists(destination) && SameFileContent(file, destination))
             {
-                skipped++;
-                doneBytes += length;
-                filesDone++;
-                onProgress?.Invoke(doneBytes, totalBytes, filesDone, totalFiles);
-                continue;
+                Interlocked.Increment(ref skipped);
+                Interlocked.Add(ref doneBytes, length);
+                Interlocked.Increment(ref filesDone);
+                Report();
+                return;
             }
 
-            var fileBase = doneBytes;
-            CopyFileStreaming(file, destination, length, (written) =>
+            long lastWritten = 0;
+            CopyFileStreaming(file, destination, length, written =>
             {
-                onProgress?.Invoke(fileBase + written, totalBytes, filesDone, totalFiles);
+                var delta = written - Volatile.Read(ref lastWritten);
+                if (delta > 0)
+                {
+                    Volatile.Write(ref lastWritten, written);
+                    Interlocked.Add(ref doneBytes, delta);
+                    Report();
+                }
             }, cancellationToken);
 
-            doneBytes = fileBase + length;
-            copied++;
-            filesDone++;
-            onProgress?.Invoke(doneBytes, totalBytes, filesDone, totalFiles);
-        }
+            Interlocked.Increment(ref copied);
+            Interlocked.Increment(ref filesDone);
+            Report();
+        });
 
         return new CopyStats(copied, skipped);
     }
@@ -607,6 +623,13 @@ internal static class SetupEngine
             }
 
             if (fa.Length == 0)
+            {
+                return true;
+            }
+
+            // 上次安装时 CopyFileStreaming 会把目标文件时间写回为源文件时间。
+            // 长度相同且修改时间一致时直接判定内容未变，避免更新安装时把几百 MB 程序文件全部重新 SHA256。
+            if (fa.LastWriteTimeUtc == fb.LastWriteTimeUtc)
             {
                 return true;
             }
