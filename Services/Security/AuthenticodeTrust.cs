@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -176,7 +176,9 @@ public static class AuthenticodeTrust
     });
 
     private static string EnsureTrailingSeparator(string path) =>
-        path.EndsWith(Path.DirectorySeparatorChar) ? path : path + Path.DirectorySeparatorChar;
+        path.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+            ? path
+            : path + Path.DirectorySeparatorChar;
 
     /// <summary>只有 Windows / Program Files 等系统位置才值得做昂贵的 Microsoft 目录签名查询。</summary>
     private static bool IsCatalogCandidate(string path)
