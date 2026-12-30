@@ -1,10 +1,16 @@
-# WindGird Plus 1.5.0
+# WindGird Plus 1.5.1
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
 
-## Release notes — V1.5.0 Beta (OneSync)
+## Release notes — V1.5.1 Beta (glass fix)
+
+- Fixes the white opaque window when Frost Intensity is 0%: the system Acrylic backdrop is now always attached and only made nearly transparent, so desktop blur remains visible at every frost level.
+- Toggling "Global Liquid Glass" in Settings now attaches or releases the backdrop immediately without restarting.
+- Version unified at `1.5.1 Beta`; OneSync features are unchanged from 1.5.0.
+
+## V1.5.0 Beta — OneSync features
 
 - Visual OneSync Sandbox page with live verdict, score, behavior timeline and family; CLI adds `sandbox <file> --timeout N` with JSON output and exit codes 0/3/4.
 - Pre-download and web protection: URL heuristic rules run before prefetch and on Edge main-frame navigation; malicious pages are replaced with a local block page.
@@ -12,7 +18,7 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 - Silent virus-family classifier (ransomware, worm, downloader, dropper, backdoor, miner, stealer, adware, rootkit) as extra evidence without changing verdicts.
 - Private OneSync virtual VRAM pool (off by default): when dedicated VRAM reaches 85%, up to 256 MB of idle RAM mirrors WindGird model segments; no fake VRAM reporting or driver modification.
 - Protection recording (off by default): 2 fps in-memory 10-second ring for full screen + foreground app; saves MJPEG AVI on risky actions with a non-removable watermark and live action overlay/timeline.
-- Version unified at `1.5.0 Beta`.
+- Version unified at `1.5.0 Beta` (superseded by `1.5.1 Beta`).
 
 ## Previous release — V1.3.8
 

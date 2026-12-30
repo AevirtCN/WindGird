@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
@@ -53,14 +53,20 @@ public sealed class GlassBackdrop : IDisposable
         return backdrop;
     }
 
+    /// <summary>磨砂为 0 时仍保留系统 Acrylic 背景，只把着色/亮度压到接近透明。</summary>
+    private static float EffectiveFrost(float frost) => Math.Max(0.001f, frost);
+
     private void Attach(bool dark)
     {
         _dark = dark;
         try { _hwnd = WindowNative.GetWindowHandle(_window); } catch { _hwnd = IntPtr.Zero; }
         var frost = GlassTheme.FrostOpacity;
+        // 无论磨砂滑块是否为 0 都必须挂上系统背景：否则窗口退回不透明默认底色，
+        // XAML 的半透明白色表面叠上去就是一片纯白，液态玻璃会完全消失。
+        var systemFrost = EffectiveFrost(frost);
         try
         {
-            if (DesktopAcrylicController.IsSupported() && frost > 0.001f)
+            if (DesktopAcrylicController.IsSupported())
             {
                 _configuration = new SystemBackdropConfiguration
                 {
@@ -70,13 +76,13 @@ public sealed class GlassBackdrop : IDisposable
                 _controller = new DesktopAcrylicController
                 {
                     TintColor = dark ? Color.FromArgb(255, 15, 23, 42) : Windows.UI.Color.FromArgb(255, 255, 255, 255),
-                    TintOpacity = frost,
-                    LuminosityOpacity = frost,
+                    TintOpacity = systemFrost,
+                    LuminosityOpacity = systemFrost,
                     FallbackColor = Color.FromArgb(220, 248, 250, 252)
                 };
                 _controller.AddSystemBackdropTarget(_window.As<ICompositionSupportsSystemBackdrop>());
                 _controller.SetSystemBackdropConfiguration(_configuration);
-                _appliedFrost = frost;
+                _appliedFrost = systemFrost;
                 return;
             }
         }
@@ -102,7 +108,7 @@ public sealed class GlassBackdrop : IDisposable
     /// <summary>设置页拖动“磨砂程度”时实时更新系统 Acrylic 的着色/亮度不透明度。</summary>
     public void UpdateFrost()
     {
-        var frost = GlassTheme.FrostOpacity;
+        var frost = EffectiveFrost(GlassTheme.FrostOpacity);
         // 旧一体机的核显上，连续向 DWM 写入 Acrylic 参数会触发整窗反复重合成而卡死。
         // 只有磨砂值真正发生变化且差值超过半个百分点时才提交给系统，并配合设置页的防抖使用。
         if (_appliedFrost >= 0 && Math.Abs(frost - _appliedFrost) < 0.004f)
@@ -137,7 +143,7 @@ public sealed class GlassBackdrop : IDisposable
             return false;
         }
 
-        var a = (byte)Math.Clamp(Math.Round(GlassTheme.FrostOpacity * 255), 0, 120);
+        var a = (byte)Math.Clamp(Math.Round(EffectiveFrost(GlassTheme.FrostOpacity) * 255), 1, 120);
         var policy = new AccentPolicy
         {
             AccentState = AccentEnableAcrylicBlurBehind,

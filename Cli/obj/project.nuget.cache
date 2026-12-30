@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "dgSpecHash": "gINRF0qJEKU=",
+  "success": true,
+  "projectFilePath": "/home/user/Doubao/chats/38457971179184386/windgird/Cli/WindGird.Cli.csproj",
+  "expectedPackageFiles": [
+    "/home/user/.nuget/packages/microsoft.ml.onnxruntime/1.20.1/microsoft.ml.onnxruntime.1.20.1.nupkg.sha512",
+    "/home/user/.nuget/packages/microsoft.ml.onnxruntime.managed/1.20.1/microsoft.ml.onnxruntime.managed.1.20.1.nupkg.sha512",
+    "/home/user/.nuget/packages/system.memory/4.5.5/system.memory.4.5.5.nupkg.sha512",
+    "/home/user/.nuget/packages/system.security.cryptography.pkcs/8.0.2/system.security.cryptography.pkcs.8.0.2.nupkg.sha512",
+    "/home/user/.nuget/packages/microsoft.netcore.app.host.win-x64/8.0.34/microsoft.netcore.app.host.win-x64.8.0.34.nupkg.sha512"
+  ],
+  "logs": []
+}

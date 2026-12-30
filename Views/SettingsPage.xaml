@@ -507,7 +507,7 @@
                                   IsOn="{x:Bind ViewModel.AvoidClassIslandOverlap, Mode=TwoWay}" />
 
                     <StackPanel Spacing="6">
-                        <TextBlock Text="OneSync 技术（V1.5.0 Beta）" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Text="OneSync 技术（V1.5.1 Beta）" FontSize="13" FontWeight="SemiBold" />
                         <ToggleSwitch Header="网页防护（导航前拦截钓鱼 / 恶意下载页）"
                                       OnContent="已开启：Edge 扩展在导航前询问本机规则，命中即显示本地拦截页"
                                       OffContent="已关闭：只保留下载前预检"
@@ -586,7 +586,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="客户端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.5.0 Beta（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="WindGird Plus 1.5.1 Beta（WinUI 3 + WPF 混合 / .NET 8）" FontSize="12" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

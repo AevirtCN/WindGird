@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         GlassTheme.Changed += OnGlassThemeChanged;
         GlassTheme.FrostChanged += OnGlassFrostChanged;
         _appliedBackgroundOpacity = GlassTheme.BackgroundOpacity;
+        _glassEnabledApplied = AppSettings.Current.LiquidGlassEnabled;
         _appliedGlassRadius = GlassTheme.GlassCornerRadius;
         _appliedOtherRadius = GlassTheme.OtherCornerRadius;
         _glassDark = dark;
@@ -82,6 +83,7 @@ public sealed partial class MainWindow : Window
     }
 
     private bool _glassDark;
+    private bool _glassEnabledApplied = true;
     private double _appliedBackgroundOpacity;
     private double _appliedGlassRadius;
     private double _appliedOtherRadius;
@@ -90,11 +92,25 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            if (Math.Abs(_appliedBackgroundOpacity - GlassTheme.BackgroundOpacity) > 0.01)
+            var wantGlass = AppSettings.Current.LiquidGlassEnabled;
+            if (wantGlass && _glass is null)
+            {
+                _glass = GlassBackdrop.Apply(this, RootGrid.ActualTheme == ElementTheme.Dark);
+            }
+            else if (!wantGlass && _glass is not null)
+            {
+                _glass.Dispose();
+                _glass = null;
+            }
+
+            if (Math.Abs(_appliedBackgroundOpacity - GlassTheme.BackgroundOpacity) > 0.01 ||
+                _glassEnabledApplied != wantGlass)
             {
                 _appliedBackgroundOpacity = GlassTheme.BackgroundOpacity;
+                _glassEnabledApplied = wantGlass;
                 var dark = RootGrid.ActualTheme == ElementTheme.Dark;
-                RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(dark, _appliedBackgroundOpacity));
+                RootGrid.Background = new SolidColorBrush(GlassBackdrop.SurfaceColor(
+                    dark, wantGlass ? _appliedBackgroundOpacity : 100));
             }
 
             // 只有圆角发生变化时才遍历可视树；只拖玻璃透明度时资源画刷会原地更新，不再整树重设圆角。
