@@ -19,7 +19,7 @@ public sealed class UpdateRelease
     public long Size { get; init; }
     public string Source { get; init; } = string.Empty;
 
-    public string VersionText => Version.Major + "." + Version.Minor + "." + Version.Build;
+    public string VersionText => UpdateService.FormatVersionText(Version);
 }
 
 public sealed class UpdateCheckResult
@@ -27,6 +27,10 @@ public sealed class UpdateCheckResult
     public Version CurrentVersion { get; init; } = new(0, 0, 0, 0);
     public UpdateRelease? Release { get; init; }
     public string Source { get; init; } = string.Empty;
+
+    /// <summary>本次各更新源的实际探测结果（永远不会为空）。</summary>
+    public string SourceDetail { get; init; } = string.Empty;
+
     public bool HasUpdate => Release is not null && Release.Version > CurrentVersion;
 }
 
@@ -65,7 +69,24 @@ public static class UpdateService
         }
     }
 
-    public static string CurrentVersionText => CurrentVersion.Major + "." + CurrentVersion.Minor + "." + CurrentVersion.Build;
+    public static string CurrentVersionText => FormatVersionText(CurrentVersion);
+
+    /// <summary>
+    /// 27H2 起采用“年份 + 半年”版本号（如 27.2.0.0 显示为 27H2），
+    /// 1.x 等传统三段版本仍按 1.5.2 原样显示。
+    /// </summary>
+    public static string FormatVersionText(Version version)
+    {
+        var v = Normalize(version);
+        if (v.Major >= 20 && (v.Minor == 1 || v.Minor == 2) && v.Revision == 0)
+        {
+            return v.Build > 0
+                ? $"{v.Major}H{v.Minor}.{v.Build}"
+                : $"{v.Major}H{v.Minor}";
+        }
+
+        return $"{v.Major}.{v.Minor}.{v.Build}";
+    }
 
     public static string UpdatesDirectory => Path.Combine(AppSettings.DataDirectory, "Updates");
 
@@ -183,6 +204,27 @@ public static class UpdateService
             text = text[..cut];
         }
 
+        // 27H2 / 27H2.1 这类“年份 + 半年”标签映射到数字版本 27.2.0.0 / 27.2.1.0，
+        // 这样旧版 1.5.x 的 OTA 也能把 27H2 判断为更新的版本。
+        var h = text.IndexOfAny(new[] { 'H', 'h' });
+        if (h > 0 && h < text.Length - 1 &&
+            int.TryParse(text[..h], out var major) && major >= 20)
+        {
+            var tail = text[(h + 1)..];
+            var pieces = tail.Split('.');
+            if (pieces.Length <= 2 &&
+                int.TryParse(pieces[0], out var half) && (half == 1 || half == 2))
+            {
+                var build = 0;
+                if (pieces.Length == 2 && (!int.TryParse(pieces[1], out build) || build < 0))
+                {
+                    return null;
+                }
+
+                return Normalize(new Version(major, half, build, 0));
+            }
+        }
+
         if (!Version.TryParse(text, out var parsed))
         {
             return null;
@@ -201,6 +243,8 @@ public static class UpdateService
         Exception? lastError = null;
         var bestBySource = new Dictionary<string, UpdateRelease>(StringComparer.OrdinalIgnoreCase);
         var anySourceSucceeded = false;
+        var succeededSources = new List<string>();
+        var failedSources = new List<string>();
 
         // 同时检查 Gitee 与 GitHub 的版本号，确定“最新版本”；
         // 但下载通道默认始终选 Gitee，GitHub 只在用户本次手动切换（或 Gitee 缺失附件）时使用。
@@ -214,6 +258,7 @@ public static class UpdateService
             {
                 var releases = await FetchReleasesAsync(url, source, cancellationToken).ConfigureAwait(false);
                 anySourceSucceeded = true;
+                succeededSources.Add(source);
                 foreach (var release in releases)
                 {
                     if (release.Version <= CurrentVersion)
@@ -234,6 +279,7 @@ public static class UpdateService
             catch (Exception ex)
             {
                 lastError = ex;
+                failedSources.Add(source);
             }
         }
 
@@ -242,13 +288,15 @@ public static class UpdateService
             throw new InvalidOperationException("无法连接更新服务器，请检查网络后重试。", lastError);
         }
 
+        var sourceDetail = BuildSourceDetail(succeededSources, failedSources);
         if (bestBySource.Count == 0)
         {
             return new UpdateCheckResult
             {
                 CurrentVersion = CurrentVersion,
                 Release = null,
-                Source = "Gitee / GitHub"
+                Source = string.Join(" + ", succeededSources),
+                SourceDetail = sourceDetail
             };
         }
 
@@ -279,8 +327,25 @@ public static class UpdateService
         {
             CurrentVersion = CurrentVersion,
             Release = chosen,
-            Source = chosen?.Source ?? "Gitee / GitHub"
+            Source = chosen?.Source ?? string.Join(" + ", succeededSources),
+            SourceDetail = sourceDetail
         };
+    }
+
+    private static string BuildSourceDetail(List<string> succeededSources, List<string> failedSources)
+    {
+        var parts = new List<string>();
+        foreach (var source in succeededSources)
+        {
+            parts.Add($"{source} 正常");
+        }
+
+        foreach (var source in failedSources)
+        {
+            parts.Add($"{source} 连接失败，已自动使用可用源");
+        }
+
+        return string.Join("；", parts);
     }
 
     private static async Task<List<UpdateRelease>> FetchReleasesAsync(string url, string source, CancellationToken cancellationToken)
@@ -342,8 +407,11 @@ public static class UpdateService
                         assetSize = size;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(tag) &&
-                        name.Contains(tag, StringComparison.OrdinalIgnoreCase))
+                    var tagBare = (tag ?? string.Empty).Trim().TrimStart('v', 'V');
+                    var formatted = FormatVersionText(version);
+                    if ((!string.IsNullOrWhiteSpace(tag) && name.Contains(tag, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrWhiteSpace(tagBare) && name.Contains(tagBare, StringComparison.OrdinalIgnoreCase)) ||
+                        name.Contains(formatted, StringComparison.OrdinalIgnoreCase))
                     {
                         break;
                     }

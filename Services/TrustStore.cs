@@ -5,7 +5,7 @@ using WindGird.UI.Services.Security;
 
 namespace WindGird.UI.Services;
 
-/// <summary>信任区：整表加密落盘，按 SHA-256 或完整路径命中。</summary>
+/// <summary>信任区：整表加密落盘，只按 SHA-256 命中（路径仅作展示，绝不作为放行依据）。</summary>
 public static class TrustStore
 {
     private const string Purpose = "trust-list";
@@ -58,6 +58,18 @@ public static class TrustStore
     {
         CryptoBox.SealFile(FilePath, JsonSerializer.SerializeToUtf8Bytes(_entries ?? []), Purpose, Aad);
         Changed?.Invoke();
+    }
+
+    /// <summary>信任区是否有任何条目（全盘扫描时用来跳过无意义的逐文件哈希）。</summary>
+    public static bool HasAny
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return Load().Count > 0;
+            }
+        }
     }
 
     public static bool IsTrusted(string sha256, string path)
@@ -125,6 +137,10 @@ public static class TrustStore
         }
     }
 
-    public static string ComputeSha256File(string path) =>
-        Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    public static string ComputeSha256File(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, 81920, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
 }

@@ -81,10 +81,10 @@ internal sealed class BootForm : Form
 
 #if DEV_EDITION
     private const string EditionTitle = "WindGird For Development";
-    private const string EditionSubTitle = "For Development · 1.5.2 Beta · 内核驱动 + 测试签名";
+    private const string EditionSubTitle = "For Development · 27H2 · 内核驱动 + 测试签名";
 #else
     private const string EditionTitle = "WindGird Plus";
-    private const string EditionSubTitle = "安装程序 1.5.2 Beta";
+    private const string EditionSubTitle = "安装程序 27H2";
 #endif
 
     private readonly bool _silent;

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using WindGird.UI.Models;
+using WindGird.UI.Services;
 
 namespace WindGird.UI.Services.Sharing;
 
@@ -382,7 +383,7 @@ public static class SampleRepoService
             detectedAt = ctx.DetectedAt.ToString("O"),
             submittedAt = DateTimeOffset.Now.ToString("O"),
             submitter,
-            windgirdVersion = "1.5.2",
+            windgirdVersion = UpdateService.CurrentVersionText,
             source = "windgird-plus"
         };
     }

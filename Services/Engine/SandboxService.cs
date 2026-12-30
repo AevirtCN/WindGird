@@ -54,14 +54,17 @@ public static class SandboxService
                 return Fail("原文件已不存在，无法送入沙箱", sw);
             }
 
-            // 只取前 64MB；更大的样本直接静态复核
-            byte[] data;
+            // 只取前 64MB；更大的样本直接静态复核（不再整文件读入内存）
             if (fi.Length > 64L * 1024 * 1024)
             {
-                return AnalyzeStatic(path, fileName);
+                var large = AnalyzeStatic(path, fileName);
+                large.Reasons.Insert(0, "样本超过 64MB，仅对前 64MB 做静态复核，未在沙箱中运行");
+                large.Summary = "静态复核（大文件）：" + (large.Reasons.Count > 0 ? string.Join("；", large.Reasons.Take(5)) : "未发现高危特征");
+                large.ElapsedMs = sw.ElapsedMilliseconds;
+                return large;
             }
 
-            data = File.ReadAllBytes(path);
+            var data = File.ReadAllBytes(path);
             var result = RunBytes(data, fileName, timeoutMs, ct, preferDiskSource: path);
             result.ElapsedMs = sw.ElapsedMilliseconds;
             return result;
@@ -177,9 +180,32 @@ public static class SandboxService
 
     private static SandboxResult AnalyzeStatic(string path, string fileName)
     {
-        var data = File.ReadAllBytes(path);
-        var r = AnalyzeStatic(data, fileName);
-        return r;
+        const long cap = 64L * 1024 * 1024;
+        var fi = new FileInfo(path);
+        byte[] data;
+        if (fi.Length <= cap)
+        {
+            data = File.ReadAllBytes(path);
+        }
+        else
+        {
+            data = new byte[cap];
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var offset = 0;
+            while (offset < data.Length)
+            {
+                var read = fs.Read(data, offset, data.Length - offset);
+                if (read <= 0) break;
+                offset += read;
+            }
+
+            if (offset < data.Length)
+            {
+                Array.Resize(ref data, offset);
+            }
+        }
+
+        return AnalyzeStatic(data, fileName);
     }
 
     private static SandboxResult Fail(string why, Stopwatch sw) => new()

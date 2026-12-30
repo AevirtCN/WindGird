@@ -97,7 +97,9 @@ public sealed partial class SettingsPage : Page
             if (!result.HasUpdate || result.Release is null)
             {
                 var channelNote = preferGitHub ? "，本次已走 GitHub 备选通道，下次恢复 Gitee" : string.Empty;
-                UpdateStatusText.Text = $"已是最新版本 v{UpdateService.CurrentVersionText}（检查源：{result.Source}{channelNote}）。";
+                var source = string.IsNullOrWhiteSpace(result.Source) ? "Gitee / GitHub" : result.Source;
+                var detail = string.IsNullOrWhiteSpace(result.SourceDetail) ? string.Empty : $"（{result.SourceDetail}）";
+                UpdateStatusText.Text = $"已是最新版本 v{UpdateService.CurrentVersionText} · 检查源：{source}{detail}{channelNote}。";
                 return;
             }
 

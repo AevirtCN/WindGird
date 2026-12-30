@@ -720,8 +720,9 @@ public sealed class ScanEngine
             return;
         }
 
-        // 信任区放行（只对自定义单文件扫描生效，避免全盘扫描每文件多算一次哈希）
-        if (item.Force && item.Depth == 0 && AppSettings.Current.SkipTrustedScan)
+        // 信任区放行：所有扫描模式都生效；直接用已经读入的字节算哈希，不额外读盘。
+        if (item.Depth == 0 && string.IsNullOrEmpty(item.ContainerPath) &&
+            AppSettings.Current.SkipTrustedScan && TrustStore.HasAny)
         {
             try
             {

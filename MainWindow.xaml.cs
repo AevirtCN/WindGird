@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        Title = "WindGird Plus";
+        Title = "WindGird 27H2";
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 720));
         TrySetWindowIcon();
 

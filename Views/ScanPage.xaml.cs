@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using Windows.Storage.Pickers;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Security;
 using WindGird.UI.ViewModels;
@@ -163,27 +162,18 @@ public sealed partial class ScanPage : Page
     private void LogToggleButton_Click(object sender, RoutedEventArgs e) => ViewModel.ToggleLiveLog();
 
     // ================= 文件 / 文件夹选择 =================
-    private async void PickFilesButton_Click(object sender, RoutedEventArgs e)
+    private void PickFilesButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var picker = new FileOpenPicker
-            {
-                ViewMode = PickerViewMode.List,
-                SuggestedStartLocation = PickerLocationId.Downloads
-            };
-            picker.FileTypeFilter.Add("*");
-
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-
-            var files = await picker.PickMultipleFilesAsync();
-            if (files is null || files.Count == 0)
+            var files = NativeFileDialog.PickFiles(hwnd, "选择要扫描的文件", "所有文件", "*.*");
+            if (files.Length == 0)
             {
                 return;
             }
 
-            ViewModel.AddCustomPaths(files.Select(f => f.Path));
+            ViewModel.AddCustomPaths(files);
         }
         catch (Exception ex)
         {
@@ -191,26 +181,18 @@ public sealed partial class ScanPage : Page
         }
     }
 
-    private async void PickFolderButton_Click(object sender, RoutedEventArgs e)
+    private void PickFolderButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var picker = new FolderPicker
-            {
-                SuggestedStartLocation = PickerLocationId.Downloads
-            };
-            picker.FileTypeFilter.Add("*");
-
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-
-            var folder = await picker.PickSingleFolderAsync();
-            if (folder is null)
+            var folder = NativeFileDialog.PickFolder(hwnd, "选择要扫描的文件夹");
+            if (string.IsNullOrWhiteSpace(folder))
             {
                 return;
             }
 
-            ViewModel.AddCustomPaths([folder.Path]);
+            ViewModel.AddCustomPaths([folder]);
         }
         catch (Exception ex)
         {

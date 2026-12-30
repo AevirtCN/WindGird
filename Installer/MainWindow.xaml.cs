@@ -7,8 +7,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Storage;
-using Windows.Storage.Pickers;
 using WindGird.Setup.Services;
+using WindGird.UI.Services;
 
 namespace WindGird.Setup;
 
@@ -97,7 +97,7 @@ public sealed partial class MainWindow : Window
         }
 
         AdminBar.IsOpen = !SetupEngine.IsElevated;
-        VersionText.Text = "v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+        VersionText.Text = "v" + CurrentVersionLabel;
 
         if (_isDev)
         {
@@ -144,6 +144,22 @@ public sealed partial class MainWindow : Window
             ResizeHeight(LogExpander.IsExpanded ? LoggedHeight : CompactHeight));
     }
 
+    private static string CurrentVersionLabel
+    {
+        get
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(info))
+            {
+                var cut = info.IndexOf('+');
+                return (cut >= 0 ? info[..cut] : info).Trim();
+            }
+
+            return asm.GetName().Version?.ToString(3) ?? "27H2";
+        }
+    }
+
     // ================= 开发版（内核驱动 + 测试签名）=================
 
     private void ConfigureDevelopmentUi(string[] args)
@@ -151,7 +167,7 @@ public sealed partial class MainWindow : Window
         DevWarningPanel.Visibility = Visibility.Visible;
         BrandTitleText.Text = "WindGird For Development";
         BrandSubText.Text = "本地恶意软件扫描引擎 · 内核驱动开发测试版";
-        VersionText.Text = "For Development · v" + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+        VersionText.Text = "For Development · v" + CurrentVersionLabel;
 
         // 开发版必须安装证书链（根证书 + 测试签名证书），不允许取消
         CertCheck.IsChecked = true;
@@ -481,18 +497,15 @@ public sealed partial class MainWindow : Window
         keepCheck.Unchecked += (_, _) => Sync();
         Sync();
 
-        browseButton.Click += async (_, _) =>
+        browseButton.Click += (_, _) =>
         {
             try
             {
-                var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-                picker.FileTypeFilter.Add("*");
                 var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-                var folder = await picker.PickSingleFolderAsync();
-                if (folder is not null)
+                var folder = NativeFileDialog.PickFolder(hwnd, "选择配置备份目录");
+                if (!string.IsNullOrWhiteSpace(folder))
                 {
-                    dirBox.Text = folder.Path;
+                    dirBox.Text = folder;
                     errorText.Visibility = Visibility.Collapsed;
                 }
             }
@@ -564,21 +577,18 @@ public sealed partial class MainWindow : Window
         return (true, keepCheck.IsChecked == true ? dirBox.Text.Trim() : null);
     }
 
-    private async Task<string?> PickBackupFileAsync()
+    private Task<string?> PickBackupFileAsync()
     {
         try
         {
-            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            picker.FileTypeFilter.Add(".bin");
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            var file = await picker.PickSingleFileAsync();
-            return file?.Path;
+            var path = NativeFileDialog.PickFile(hwnd, "选择 WindGird 配置备份", "WindGird 配置备份 (*.bin)", "*.bin");
+            return Task.FromResult(path);
         }
         catch (Exception ex)
         {
             AppendLog("选择备份文件失败：" + ex.Message);
-            return null;
+            return Task.FromResult<string?>(null);
         }
     }
 
@@ -1029,20 +1039,15 @@ public sealed partial class MainWindow : Window
 
     // ================= 交互 =================
 
-    private async void Browse_Click(object sender, RoutedEventArgs e)
+    private void Browse_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.ComputerFolder };
-            picker.FileTypeFilter.Add("*");
-
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-
-            var folder = await picker.PickSingleFolderAsync();
-            if (folder is not null)
+            var folder = NativeFileDialog.PickFolder(hwnd, "选择安装目录");
+            if (!string.IsNullOrWhiteSpace(folder))
             {
-                PathBox.Text = folder.Path;
+                PathBox.Text = folder;
             }
         }
         catch (Exception ex)

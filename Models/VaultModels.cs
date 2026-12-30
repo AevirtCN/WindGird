@@ -33,7 +33,7 @@ public sealed class QuarantineEntry
     public string RestoredBadge => StillExists ? "原位置已有同名文件" : string.Empty;
 }
 
-/// <summary>信任区条目：按 SHA-256 命中（换路径也认），也接受完全相同的路径。</summary>
+/// <summary>信任区条目：只按 SHA-256 命中（换路径也认；同路径内容被替换则不命中）。</summary>
 public sealed class TrustEntry
 {
     public string Sha256 { get; set; } = string.Empty;
@@ -53,6 +53,7 @@ public sealed class TrustEntry
     public string ShortHash => Sha256.Length >= 16 ? Sha256[..16] + "…" : Sha256;
 
     public bool Matches(string sha256, string path) =>
-        (!string.IsNullOrEmpty(Sha256) && string.Equals(Sha256, sha256, StringComparison.OrdinalIgnoreCase))
-        || (!string.IsNullOrEmpty(Path) && string.Equals(Path, path, StringComparison.OrdinalIgnoreCase));
+        !string.IsNullOrEmpty(Sha256) &&
+        !string.IsNullOrEmpty(sha256) &&
+        string.Equals(Sha256, sha256, StringComparison.OrdinalIgnoreCase);
 }

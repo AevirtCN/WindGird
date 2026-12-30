@@ -8,10 +8,10 @@
     <AssemblyName>WindGirdSetup</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\WindGird.ico</ApplicationIcon>
-    <Version>1.5.2</Version>
-    <AssemblyVersion>1.5.2.0</AssemblyVersion>
-    <FileVersion>1.5.2.0</FileVersion>
-    <InformationalVersion>1.5.2</InformationalVersion>
+    <Version>27.2.0</Version>
+    <AssemblyVersion>27.2.0.0</AssemblyVersion>
+    <FileVersion>27.2.0.0</FileVersion>
+    <InformationalVersion>27H2</InformationalVersion>
     <AssemblyTitle>WindGird Plus 安装程序</AssemblyTitle>
     <Product>WindGird Plus</Product>
     <Company>AevirtCN</Company>
@@ -46,6 +46,11 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.240829007" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 原生 Shell 文件对话框：与主程序共用，修复未打包 WinUI 3 下 WinRT Picker 不可用的问题 -->
+    <Compile Include="..\Services\NativeFileDialog.cs" Link="Services\NativeFileDialog.cs" />
   </ItemGroup>
 
   <ItemGroup>

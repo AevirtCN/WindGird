@@ -1,8 +1,16 @@
-# WindGird Plus 1.5.2
+# WindGird Plus 27H2
 
 ![Overview](docs/screenshots/app-overview.png)
 
 WindGird Plus is a local malware scanning client for Windows. **PE feature extraction, ONNX model inference and deep inspection run entirely in the C# process** — no Python and no cloud sandbox are required. Scan history, quarantine, trust list and settings stay in `%LOCALAPPDATA%\WindGird` by default.
+
+## Release notes — 27H2
+
+- **Native file dialogs**: the sandbox, trust list, scan page and installer now use native Win32 `IFileOpenDialog` / `IFileSaveDialog` dialogs, fixing file selection in unpackaged WinUI 3 builds; sandbox and trust list also accept drag-and-drop.
+- **Sandbox 2.0 review loop**: SHA-256 is shown after selecting a sample; completed runs can export a Markdown review report or add the sample to trusted files with confirmation; large samples are statically inspected with a 64 MB prefix cap to avoid excessive memory use.
+- **Trust list 2.0**: select or drop multiple files at once and trust them in a batch, with duplicates/missing paths skipped; trust matching is SHA-256 only so replacing a file at the same path cannot bypass it.
+- **OTA source diagnostics**: update checks always report the effective source(s) (for example `GitHub` or `Gitee + GitHub`) and explain fallback when one source fails, so the source field is never empty.
+- **27H2 versioning**: main app, installer, boot loader, WPF host and UI all report `27H2`; older 1.5.x clients treat `v27H2` as a newer version.
 
 ## Release notes — V1.5.2 Beta
 

@@ -6,7 +6,8 @@
     xmlns:models="using:WindGird.UI.Models"
 >
 
-    <Grid Padding="28,22,28,14" RowSpacing="14">
+    <Grid Padding="28,22,28,14" RowSpacing="14"
+          AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -22,8 +23,8 @@
 
             <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="信任区" Style="{StaticResource PageTitle}" />
-                <TextBlock Text="信任表按 SHA-256 命中：同一份文件换了路径也照样放行，篡改过的文件哈希不同则不会命中。"
-                           Style="{StaticResource PageSubtitle}" />
+                <TextBlock Text="信任表只按 SHA-256 命中：同一份文件换了路径也照样放行，篡改过的文件哈希不同则不会命中。支持一次选择或拖入多个文件批量信任。"
+                           Style="{StaticResource PageSubtitle}" TextWrapping="Wrap" />
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
@@ -118,7 +119,7 @@
             </ListView>
         </Grid>
 
-        <InfoBar Grid.Row="3"
+        <InfoBar x:Name="StatusBar" Grid.Row="3"
                  IsOpen="{x:Bind ViewModel.HasStatus, Mode=OneWay}"
                  IsClosable="False"
                  Severity="Success"
