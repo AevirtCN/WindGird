@@ -65,6 +65,9 @@ public sealed class ScanFinding
     public string Sha256 { get; set; } = string.Empty;
     public string Note { get; set; } = string.Empty;
     public string ModelName { get; set; } = string.Empty;
+    /// <summary>V1.5.0 OneSync 病毒家族判定（恶意时填写）。</summary>
+    public string Family { get; set; } = string.Empty;
+    public int FamilyConfidence { get; set; }
     public List<string> Tags { get; set; } = [];
     public bool IsPe { get; set; }
     public DateTime Time { get; set; } = DateTime.Now;

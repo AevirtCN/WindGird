@@ -156,10 +156,10 @@ public static class ProtectionRecorder
                         OverlayLines = BuildOverlay(nameof(fullJpeg))
                     };
                     // 重新抓取时把当前最近动作画进画面（此时画面已带水印）。
+                    var maxFrames = RingSeconds * Fps;
                     lock (RingGate)
                     {
                         FullRing.Enqueue(frame);
-                        var maxFrames = RingSeconds * Fps;
                         while (FullRing.Count > maxFrames) FullRing.Dequeue();
                     }
                     if (appJpeg is not null)

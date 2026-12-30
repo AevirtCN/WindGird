@@ -63,7 +63,7 @@ public static class WebUrlGuard
         var host = uri.Host.TrimEnd('.').ToLowerInvariant();
         if (BlockedHosts.Value.Contains(host) || BrowserDownloadGuard.Instance.IsBlocked(url))
         {
-            return new UrlVerdict { Verdict = "malicious", Score = 1.0, Reason = "blocklist", Host = host };
+            return new UrlVerdict { Verdict = "malicious", Score = 100, Reason = "blocklist", Host = host };
         }
 
         var reasons = new List<string>();
