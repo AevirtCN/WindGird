@@ -3,6 +3,7 @@ using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using WindGird.UI.Models;
 using WindGird.UI.Services.Engine;
+using WindGird.UI.Services.MindUp;
 using WindGird.UI.Services.Pe;
 using WindGird.UI.Services.Security;
 
@@ -11,7 +12,7 @@ namespace WindGird.UI.Services;
 /// <summary>进程内的扫描器：PE 特征提取 + ONNX Runtime 推理。不再依赖任何外部服务。</summary>
 public sealed class LocalScanner : IDisposable
 {
-    public const string ModelFileName = "availtr_v3.2_speedy.onnx";
+    public const string ModelFileName = "availtr_v3.3_speedy.onnx";
 
     /// <summary>
     /// 允许用环境变量临时换模型（回归对比 V3.1 / V3.2 用），不影响发布产物。
@@ -85,7 +86,7 @@ public sealed class LocalScanner : IDisposable
         }
     }
 
-    /// <summary>当前已加载的模型文件名（如 availtr_v3.2_speedy.onnx）。</summary>
+    /// <summary>当前已加载的模型文件名（如 availtr_v3.3_speedy.onnx）。</summary>
     public string ActiveModelFileName
     {
         get
@@ -230,7 +231,14 @@ public sealed class LocalScanner : IDisposable
         var score = Infer(vector);
         ct.ThrowIfCancellationRequested();
 
-        var verdict = score >= threshold ? "malicious" : "clean";
+        // MindUp 机器自主学习：按用户反馈微调判定阈值（1 档观察不干预）。
+        var effectiveThreshold = MindUpService.Instance.AdjustThreshold(threshold);
+        var verdict = score >= effectiveThreshold ? "malicious" : "clean";
+        try
+        {
+            MindUpService.Instance.ObserveScan(ActiveModelFileName, score, verdict);
+        }
+        catch { }
         var family = string.Empty;
         var familyConfidence = 0;
         if (verdict == "malicious")
@@ -253,7 +261,7 @@ public sealed class LocalScanner : IDisposable
             Verdict = verdict,
             Score = score,
             Sha256 = record.Sha256,
-            Threshold = threshold,
+            Threshold = effectiveThreshold,
             FeatureDim = vector.Length,
             Family = family,
             FamilyConfidence = familyConfidence

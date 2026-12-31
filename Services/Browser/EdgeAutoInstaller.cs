@@ -54,7 +54,7 @@ nsEC5JdYTjzcZGDJHeQccn4=
     public static string LastStatus { get; private set; } = "尚未安装扩展";
     public static bool LastSucceeded { get; private set; }
     public static string ExtensionId { get; private set; } = string.Empty;
-    public static string ExtensionVersion { get; private set; } = "1.1.0";
+    public static string ExtensionVersion { get; private set; } = "1.2.0";
 
     /// <summary>自动部署扩展：生成 CRX、写外部扩展注册表，并在有管理员权限时写强制安装策略。</summary>
     public static bool EnsureInstalled(bool force = true)

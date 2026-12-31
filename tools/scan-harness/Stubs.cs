@@ -51,6 +51,8 @@ namespace WindGird.UI.Services
 
     public static class TrustStore
     {
+        public static bool HasAny => false;
+
         public static bool IsTrusted(string sha256, string path) => false;
     }
 

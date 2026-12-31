@@ -40,6 +40,7 @@ public sealed class TrayIcon : IDisposable
     private const int MenuOpen = 1;
     private const int MenuExit = 2;
     private const int MenuPause = 3;
+    private const int MenuSandbox = 4;
 
     private readonly string _tip;
     private readonly string _openText;
@@ -48,6 +49,8 @@ public sealed class TrayIcon : IDisposable
     private readonly Action _onExit;
     private readonly Func<string>? _pauseText;
     private readonly Action? _onPause;
+    private readonly string? _sandboxText;
+    private readonly Action? _onSandbox;
 
     private readonly ManualResetEventSlim _ready = new(false);
     private readonly WndProc _proc;
@@ -59,7 +62,8 @@ public sealed class TrayIcon : IDisposable
     private bool _disposed;
 
     public TrayIcon(string tip, string openText, string exitText, Action onOpen, Action onExit,
-        Func<string>? pauseText = null, Action? onPause = null)
+        Func<string>? pauseText = null, Action? onPause = null,
+        string? sandboxText = null, Action? onSandbox = null)
     {
         _tip = tip;
         _openText = openText;
@@ -68,6 +72,8 @@ public sealed class TrayIcon : IDisposable
         _onExit = onExit;
         _pauseText = pauseText;
         _onPause = onPause;
+        _sandboxText = sandboxText;
+        _onSandbox = onSandbox;
         _proc = WindowProc;
     }
 
@@ -245,6 +251,11 @@ public sealed class TrayIcon : IDisposable
 
         AppendMenuW(menu, MfString, MenuOpen, _openText);
 
+        if (_sandboxText is not null && _onSandbox is not null)
+        {
+            AppendMenuW(menu, MfString, MenuSandbox, _sandboxText);
+        }
+
         // 暂停/恢复实时防护：文案每次右键现取，能反映当前状态
         if (_pauseText is not null)
         {
@@ -265,6 +276,10 @@ public sealed class TrayIcon : IDisposable
         if (cmd == MenuOpen)
         {
             Dispatch(_onOpen);
+        }
+        else if (cmd == MenuSandbox && _onSandbox is not null)
+        {
+            Dispatch(_onSandbox);
         }
         else if (cmd == MenuPause && _onPause is not null)
         {

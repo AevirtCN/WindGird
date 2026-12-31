@@ -19,10 +19,13 @@
     <Compile Include="..\..\Services\AuditLog.cs" Link="Shared\AuditLog.cs" />
     <Compile Include="..\..\Services\NetFxCompat.cs" Link="Shared\NetFxCompat.cs" />
     <Compile Include="..\..\Services\Security\AuthenticodeTrust.cs" Link="Shared\AuthenticodeTrust.cs" />
+    <Compile Include="..\..\Services\Security\VirusFamilyModel.cs" Link="Shared\VirusFamilyModel.cs" />
     <Compile Include="..\..\Services\Engine\*.cs" LinkBase="Shared\Engine" />
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\..\training\checkpoints\availtr_v3.3_speedy.onnx" Link="Assets\availtr_v3.3_speedy.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\training\checkpoints\availtr_v3.3.onnx" Link="Assets\availtr_v3.3.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\training\checkpoints\availtr_v3.2_speedy.onnx" Link="Assets\availtr_v3.2_speedy.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\training\checkpoints\availtr_v3.2_max.onnx" Link="Assets\availtr_v3.2_max.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\training\checkpoints\availtr_v3.2_turbo.onnx" Link="Assets\availtr_v3.2_turbo.onnx" CopyToOutputDirectory="PreserveNewest" />

@@ -21,7 +21,7 @@ internal static class SingleInstance
     /// 返回 false 表示已经有实例在跑（请求已转发给它），本进程应当立刻退出。
     /// </summary>
     /// <param name="startupScan">启动时要扫的路径，可为空。</param>
-    public static bool TryAcquire(string? startupScan, string? startupNavigate = null)
+    public static bool TryAcquire(string? startupScan, string? startupNavigate = null, string? startupSandbox = null)
     {
         var mutex = new Mutex(true, MutexName, out var createdNew);
         if (!createdNew)
@@ -29,7 +29,9 @@ internal static class SingleInstance
             mutex.Dispose();
             var payload = !string.IsNullOrWhiteSpace(startupNavigate)
                 ? "navigate|" + startupNavigate
-                : string.IsNullOrWhiteSpace(startupScan) ? "show" : "scan|" + startupScan;
+                : !string.IsNullOrWhiteSpace(startupSandbox)
+                    ? "sandbox|" + startupSandbox
+                    : string.IsNullOrWhiteSpace(startupScan) ? "show" : "scan|" + startupScan;
             Forward(payload);
             return false;
         }
@@ -109,6 +111,15 @@ internal static class SingleInstance
                     {
                         AuditLog.Write("single", "dispatch-navigate", true, tag);
                         window.NavigateTo(tag);
+                    }
+                }
+                else if (line.StartsWith("sandbox|", StringComparison.Ordinal))
+                {
+                    var path = line[8..].Trim();
+                    if (path.Length > 0)
+                    {
+                        AuditLog.Write("single", "dispatch-sandbox", true, path);
+                        await window.NavigateToSandboxAsync(path);
                     }
                 }
                 else if (line.StartsWith("scan|", StringComparison.Ordinal))

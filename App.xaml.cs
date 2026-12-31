@@ -17,9 +17,24 @@ public partial class App : Application
     /// </summary>
     public static string? PendingScanPath { get; set; }
 
+    /// <summary>右键菜单“用 WindGird 沙箱打开”/ 下载预检带进来的待复核路径。</summary>
+    public static string? PendingSandboxPath { get; set; }
+
     public App()
     {
         InitializeComponent();
+        UnhandledException += (_, e) =>
+        {
+            try
+            {
+                var dir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindGird");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "crash.log"),
+                    $"[{DateTimeOffset.Now:O}] {e.Message}\r\n{e.Exception}\r\n\r\n");
+            }
+            catch { }
+        };
     }
 
     /// <summary>校验自身签名；失败只警告不退出，避免把正常使用挡在门外。</summary>
@@ -126,6 +141,7 @@ public partial class App : Application
         // 资源管理器右键菜单 / 命令行：--scan "<路径>"
         // 路径原样交给扫描页，命令行里不做任何解析和拼接。
         string? startupScan = null;
+        string? startupSandbox = null;
         string? startupNavigate = null;
         for (var i = 0; i < argv.Length - 1; i++)
         {
@@ -133,21 +149,26 @@ public partial class App : Application
             {
                 startupScan = argv[i + 1];
             }
+            else if (string.Equals(argv[i], "--sandbox", StringComparison.OrdinalIgnoreCase))
+            {
+                startupSandbox = argv[i + 1];
+            }
             else if (string.Equals(argv[i], "--navigate", StringComparison.OrdinalIgnoreCase))
             {
                 startupNavigate = argv[i + 1];
             }
         }
 
-        // 单实例：已经有 WindGird 在跑就把请求转过去（扫这个路径 / 把窗口叫出来），自己退出。
+        // 单实例：已经有 WindGird 在跑就把请求转过去（扫这个路径 / 沙箱打开 / 把窗口叫出来），自己退出。
         // 不拦的话，第二次启动会多一份托盘图标和一套实时防护监听，两套抢文件句柄。
-        if (!Services.SingleInstance.TryAcquire(startupScan, startupNavigate))
+        if (!Services.SingleInstance.TryAcquire(startupScan, startupNavigate, startupSandbox))
         {
             Exit();
             return;
         }
 
         PendingScanPath = startupScan;
+        PendingSandboxPath = startupSandbox;
 
         // 如果上次被硬杀在门桌面上，先把桌面拉回 Default 再建窗口
         Services.Security.GateSentinel.HealOnStartup();
@@ -249,7 +270,9 @@ public partial class App : Application
             () => MainWindow.RestoreFromTray(),
             () => _ = MainWindow.RequestExitAsync(),
             pauseText: () => Services.Realtime.RealtimePause.MenuText,
-            onPause: () => Services.Realtime.RealtimePause.Toggle());
+            onPause: () => Services.Realtime.RealtimePause.Toggle(),
+            sandboxText: "用沙箱打开文件…",
+            onSandbox: () => _ = MainWindow.OpenSandboxPickerAsync());
 
         // 启动自检：自己的签名是否有效、指纹是否还是我们钉死的那一张。
         // 这条能在"程序被人替换成同名文件"时立刻冒出来，比事后看日志强。
@@ -263,8 +286,12 @@ public partial class App : Application
 
         StartRealtimeGuard();
         StartFileTransactionGuard();
+        Services.ShellIntegration.EnsureSandboxVerb();
         Services.Browser.BrowserDownloadGuard.Instance.Start();
         Services.Browser.EdgeBridgeServer.Start();
+        // 27H2：MindUp 机器自主学习与强力弹窗广告拦截随主程序后台启动。
+        Services.MindUp.MindUpService.Instance.Start();
+        Services.Protection.PopupAdBlocker.Instance.Start();
         // V1.5.0 OneSync：按用户设置启动虚拟显存补给池与防护录像（均默认关闭/按需启用）。
         Services.OneSync.VirtualVramService.Instance.Start();
         Services.Recording.ProtectionRecorder.Start();
@@ -406,6 +433,7 @@ public partial class App : Application
     {
         Services.AuditLog.Write("app", "exit-for-update", true, string.Empty);
         try { RealtimeGuard.Instance.Stop(); } catch { }
+        try { Services.Protection.PopupAdBlocker.Instance.Stop(); } catch { }
         try { StopFileTransactionGuard(); } catch { }
         try { TrayLifecycle.Dispose(); } catch { }
         Application.Current.Exit();

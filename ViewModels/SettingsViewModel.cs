@@ -4,7 +4,9 @@ using Microsoft.UI.Xaml;
 using WindGird.UI.Models;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Engine;
+using WindGird.UI.Services.MindUp;
 using WindGird.UI.Services.Pe;
+using WindGird.UI.Services.Protection;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Security;
 using WindGird.UI.Services.Sharing;
@@ -313,6 +315,35 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool protectionRecordingEnabled;
 
+    // ================= 27H2：弹窗广告拦截与 MindUp =================
+
+    [ObservableProperty]
+    private bool popupAdBlockEnabled = true;
+
+    [ObservableProperty]
+    private string popupAdBlockStatusText = "—";
+
+    [ObservableProperty]
+    private bool mindUpEnabled = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MindUpStrengthDescription))]
+    private int mindUpStrengthIndex = 3;
+
+    [ObservableProperty]
+    private string mindUpStatusText = "—";
+
+    public IReadOnlyList<string> MindUpStrengthNames { get; } =
+        MindUpService.Strengths.Select(s => $"{s.Level} 档 · {s.Name}").ToList();
+
+    public string MindUpStrengthDescription => MindUpService.InfoFor(Math.Clamp(MindUpStrengthIndex + 1, 1, 5)).Description;
+
+    public void RefreshProtectionStatus()
+    {
+        PopupAdBlockStatusText = PopupAdBlocker.Instance.StatusText;
+        MindUpStatusText = MindUpService.Instance.StatusText;
+    }
+
     public string OneSyncStatusText
     {
         get
@@ -500,6 +531,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             AutoInstallEdgeExtension = c.AutoInstallEdgeExtension;
             VirtualVramEnabled = c.VirtualVramEnabled;
             ProtectionRecordingEnabled = c.ProtectionRecordingEnabled;
+            PopupAdBlockEnabled = c.PopupAdBlockEnabled;
+            MindUpEnabled = c.MindUpEnabled;
+            MindUpStrengthIndex = Math.Clamp(c.MindUpStrength, 1, 5) - 1;
             StartWithWindows = c.StartWithWindows;
             AvoidClassIslandOverlap = c.AvoidClassIslandOverlap;
             UpdateModeIndex = string.Equals(c.UpdateMode, "prompt", StringComparison.OrdinalIgnoreCase)
@@ -513,6 +547,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         RefreshRealtimeDetail();
         RefreshSignerTrustDetail();
+        RefreshProtectionStatus();
         ThemeIndex = AppSettings.Current.Theme switch
         {
             "Light" => 1,
@@ -637,6 +672,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         c.GlassCornerRadius = GlassCornerRadius;
         c.OtherCornerRadius = OtherCornerRadius;
         c.BrowserDownloadGuardEnabled = BrowserGuardEnabled;
+        c.PopupAdBlockEnabled = PopupAdBlockEnabled;
+        c.MindUpEnabled = MindUpEnabled;
+        c.MindUpStrength = Math.Clamp(MindUpStrengthIndex + 1, 1, 5);
         c.WebProtectionEnabled = WebProtectionEnabled;
         c.AutoInstallEdgeExtension = AutoInstallEdgeExtension;
         c.VirtualVramEnabled = VirtualVramEnabled;
@@ -672,6 +710,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 浏览器下载防护即时启停
         if (c.BrowserDownloadGuardEnabled) Services.Browser.BrowserDownloadGuard.Instance.Start();
         else Services.Browser.BrowserDownloadGuard.Instance.Stop();
+
+        // 27H2：MindUp 学习强度与弹窗广告拦截即时生效
+        MindUpService.Instance.Reload();
+        PopupAdBlocker.Instance.ApplyEnabled(c.PopupAdBlockEnabled);
+        RefreshProtectionStatus();
 
         // V1.5.0 OneSync 组件即时启停
         if (c.VirtualVramEnabled) Services.OneSync.VirtualVramService.Instance.Start();

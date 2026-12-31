@@ -51,6 +51,8 @@
     <Content Include="native\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 
     <!-- 模型随程序分发：构建时复制到输出目录的 Assets 下 -->
+    <Content Include="training\checkpoints\availtr_v3.3_speedy.onnx" Link="Assets\availtr_v3.3_speedy.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="training\checkpoints\availtr_v3.3.onnx" Link="Assets\availtr_v3.3.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="training\checkpoints\availtr_v3.2_speedy.onnx" Link="Assets\availtr_v3.2_speedy.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="training\checkpoints\availtr_v3.2_max.onnx" Link="Assets\availtr_v3.2_max.onnx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="training\checkpoints\availtr_v3.2_turbo.onnx" Link="Assets\availtr_v3.2_turbo.onnx" CopyToOutputDirectory="PreserveNewest" />

@@ -291,18 +291,84 @@ public sealed class BrowserDownloadGuard
     {
         try
         {
-            var outcome = await LocalScanner.Instance.ScanFileAsync(file, AppSettings.Current.MaliciousThreshold, ct).ConfigureAwait(false);
-            AuditLog.Write("browser", "local-download-scan", true, $"{Path.GetFileName(file)} verdict={outcome.Verdict} score={outcome.Score:0.0000}");
+            // 文件刚落地时浏览器可能还没完全释放句柄，短重试后再扫，避免误报“扫描失败”。
+            ScanOutcome? outcome = null;
+            for (var attempt = 0; attempt < 4 && outcome is null; attempt++)
+            {
+                try
+                {
+                    outcome = await LocalScanner.Instance.ScanFileAsync(file, AppSettings.Current.MaliciousThreshold, ct).ConfigureAwait(false);
+                }
+                catch (IOException) when (attempt < 3)
+                {
+                    await Task.Delay(300, ct).ConfigureAwait(false);
+                }
+            }
+            if (outcome is null) return;
+
+            var name = Path.GetFileName(file);
+            AuditLog.Write("browser", "local-download-scan", true, $"{name} verdict={outcome.Verdict} score={outcome.Score:0.0000}");
+
             if (outcome.Verdict == "malicious")
             {
                 QuarantineEntry? entry = null;
-                try { entry = QuarantineStore.Quarantine(file, outcome.Score, "下载目录兜底扫描"); } catch { }
-                try { Services.Recording.ProtectionRecorder.MarkRisky("拦截下载", $"{Path.GetFileName(file)}（{outcome.Score:0.0000}）"); } catch { }
-                ToastCenter.Malicious("已拦截恶意下载", $"{Path.GetFileName(file)} 判定为恶意（{outcome.Score:0.0000}），已移入隔离区。",
+                try { entry = QuarantineStore.Quarantine(file, outcome.Score, "下载目录自动拦截"); } catch { }
+                try { Services.Recording.ProtectionRecorder.MarkRisky("拦截下载", $"{name}（{outcome.Score:0.0000}）"); } catch { }
+                ToastCenter.Malicious("已拦截恶意下载", $"{name} 判定为恶意（{outcome.Score:0.0000}），已移入隔离区。",
                     "打开隔离区", () => App.MainWindow?.NavigateTo("quarantine"));
+                return;
             }
+
+            if (outcome.Verdict == "suspicious")
+            {
+                // 下载完成即“打开前拦截”：先给可疑文件亮红灯，把选择权交给用户。
+                try { Services.Recording.ProtectionRecorder.MarkRisky("可疑下载", $"{name}（{outcome.Score:0.0000}）"); } catch { }
+                Services.Wpf.WpfBridge.Toast(
+                    "下载完成 · 打开前请先复核",
+                    $"{name} 未命中模型强恶意阈值，但被深度规则标为可疑（{outcome.Score:0.0000}）。建议先送入 OneSync 沙箱看它到底做了什么。",
+                    "warning",
+                    "送入沙箱",
+                    () => App.MainWindow?.OpenInSandbox(file),
+                    "仍然打开",
+                    () => OpenDownloadedFile(file),
+                    12);
+                return;
+            }
+
+            if (outcome.Verdict == "trusted")
+            {
+                return;
+            }
+
+            Services.Wpf.WpfBridge.Toast(
+                "下载已完成 · 自动预检通过",
+                $"{name} 未命中本地模型恶意阈值（{outcome.Score:0.0000}）。运行前仍可在 OneSync 沙箱里再看一遍行为。",
+                "clean",
+                "送入沙箱",
+                () => App.MainWindow?.OpenInSandbox(file),
+                autoDismissSeconds: 6);
         }
-        catch { }
+        catch (OperationCanceledException)
+        {
+            // 正常退出
+        }
+        catch (Exception ex)
+        {
+            AuditLog.Write("browser", "local-download-scan-failed", false, $"{Path.GetFileName(file)} {ex.Message}");
+        }
+    }
+
+    private static void OpenDownloadedFile(string file)
+    {
+        try
+        {
+            if (!File.Exists(file)) return;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AuditLog.Write("browser", "open-download-failed", false, ex.Message);
+        }
     }
 
     private async Task CancelUrlDownloadsAsync(string url, string fileName, string reason)

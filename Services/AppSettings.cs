@@ -10,7 +10,7 @@ public sealed class AppSettingsData
     /// <summary>单次扫描的超时（秒）。超过后取消本次推理。</summary>
     public int TimeoutSeconds { get; set; } = 60;
 
-    /// <summary>判定阈值。默认 0.90：V3.2-Speedy 在 3,454 个真实系统 PE 上零误报的工作点。</summary>
+    /// <summary>判定阈值。默认 0.90：V3.3-Speedy 的工作点，现代安装程序与 EMBER 良性误报均低于 1%。</summary>
     public double MaliciousThreshold { get; set; } = 0.90;
 
     /// <summary>
@@ -92,6 +92,15 @@ public sealed class AppSettingsData
 
     /// <summary>浏览器下载提前检测与恶意阻断（Edge / Chrome / Firefox）。</summary>
     public bool BrowserDownloadGuardEnabled { get; set; } = true;
+
+    /// <summary>27H2：强力弹窗广告拦截（WinEventHook 监控新窗口并自动关闭广告弹窗）。默认开启。</summary>
+    public bool PopupAdBlockEnabled { get; set; } = true;
+
+    /// <summary>27H2：MindUp 机器自主学习系统开关。默认开启。</summary>
+    public bool MindUpEnabled { get; set; } = true;
+
+    /// <summary>27H2：MindUp 学习强度 1~5 档，默认 4 档（积极推进）。</summary>
+    public int MindUpStrength { get; set; } = 4;
 
     /// <summary>
     /// V1.4.1：检测到 ClassIsland 顶部主栏时，WindGird 流体云自动下移到其下方避让。
@@ -228,6 +237,14 @@ public static class AppSettings
                 Current.ModelId = migrated;
             }
 
+            // V3.2 世代的主力档位（turbo / max / ultra / v3.2-base）升级后迁移到 V3.3 默认主力，
+            // 避免继续沿用对安装程序误报偏高的旧档；M1 与显式选择保留。
+            var oldId = Current.ModelId?.Trim().ToLowerInvariant();
+            if (oldId is "turbo" or "max" or "ultra" or "v3.2-base" or "v3.2" or "v3.1")
+            {
+                Current.ModelId = ModelCatalog.Default.Id;
+            }
+
             Current.ModelTag = CurrentModelTag;
         }
 
@@ -254,7 +271,7 @@ public static class AppSettings
     }
 
     /// <summary>当前随程序分发的模型目录代号；换模型目录时同步改这里。</summary>
-    public const string CurrentModelTag = "v1.2";
+    public const string CurrentModelTag = "v3.3";
 
     private static void SaveQuietly()
     {
@@ -306,6 +323,7 @@ public static class AppSettings
         }
 
         c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);
+        c.MindUpStrength = WgCompat.Clamp(c.MindUpStrength, 1, 5);
         c.SandboxTimeoutSeconds = WgCompat.Clamp(c.SandboxTimeoutSeconds, 2, 20);
 
         c.BackgroundOpacity = double.IsNaN(c.BackgroundOpacity) ? 75 : WgCompat.Clamp(c.BackgroundOpacity, 0, 100);

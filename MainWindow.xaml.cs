@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using WindGird.UI.Services;
 using WindGird.UI.Services.Realtime;
 using WindGird.UI.Services.Security;
@@ -300,23 +301,40 @@ public sealed partial class MainWindow : Window
 
     private void Nav_Loaded(object sender, RoutedEventArgs e)
     {
-        // 默认首页是概览；带命令行路径启动时才直接落到扫描页
-        Nav.SelectedItem = App.PendingScanPath is { Length: > 0 } ? ScanItem : OverviewItem;
+        // 右键菜单 / 下载预检 / 命令行带路径启动时直接落到对应页面；默认首页是概览。
+        Nav.SelectedItem = App.PendingScanPath is { Length: > 0 }
+            ? ScanItem
+            : App.PendingSandboxPath is { Length: > 0 } ? SandboxItem : OverviewItem;
 
-        // 从资源管理器右键 / 命令行带进来的路径：等这一帧布局落定再交给扫描页，
+        // 从资源管理器右键 / 命令行带进来的路径：等这一帧布局落定再交给页面，
         // 免得页面实例还没建出来就调用（会静默什么都不做）。
-        if (App.PendingScanPath is { Length: > 0 } pending)
+        if (App.PendingScanPath is { Length: > 0 } pendingScan)
         {
             App.PendingScanPath = null;
             DispatcherQueue.TryEnqueue(async () =>
             {
                 try
                 {
-                    await NavigateToScanAsync(pending);
+                    await NavigateToScanAsync(pendingScan);
                 }
                 catch (Exception ex)
                 {
                     AuditLog.Write("scan", "startup-arg-failed", false, ex.Message);
+                }
+            });
+        }
+        else if (App.PendingSandboxPath is { Length: > 0 } pendingSandbox)
+        {
+            App.PendingSandboxPath = null;
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                try
+                {
+                    await NavigateToSandboxAsync(pendingSandbox);
+                }
+                catch (Exception ex)
+                {
+                    AuditLog.Write("sandbox", "startup-arg-failed", false, ex.Message);
                 }
             });
         }
@@ -343,8 +361,25 @@ public sealed partial class MainWindow : Window
 
         if (page is not null && ContentFrame.CurrentSourcePageType != page)
         {
-            ContentFrame.Navigate(page);
+            var fromIndex = PageOrder(ContentFrame.CurrentSourcePageType);
+            var toIndex = PageOrder(page);
+            var direction = toIndex >= fromIndex
+                ? SlideNavigationTransitionEffect.FromRight
+                : SlideNavigationTransitionEffect.FromLeft;
+            ContentFrame.Navigate(page, null, new SlideNavigationTransitionInfo { Effect = direction });
         }
+    }
+
+    private static int PageOrder(Type? page)
+    {
+        if (page == typeof(OverviewPage)) return 0;
+        if (page == typeof(ScanPage)) return 1;
+        if (page == typeof(Views.SandboxPage)) return 2;
+        if (page == typeof(QuarantinePage)) return 3;
+        if (page == typeof(TrustPage)) return 4;
+        if (page == typeof(HistoryPage)) return 5;
+        if (page == typeof(SettingsPage)) return 6;
+        return 0;
     }
 
     /// <summary>按导航标签切换到指定页（概览页快捷入口用）。</summary>
@@ -396,6 +431,60 @@ public sealed partial class MainWindow : Window
         }
 
         AuditLog.Write("scan", "navigate-timeout", false, path);
+    }
+
+    /// <summary>切到 OneSync 沙箱页并直接载入样本（右键菜单 / 下载预检 / 托盘入口共用）。</summary>
+    public async Task NavigateToSandboxAsync(string path)
+    {
+        Nav.SelectedItem = SandboxItem;
+        for (var i = 0; i < 60; i++)
+        {
+            if (ContentFrame.Content is SandboxPage page)
+            {
+                page.PrepareSample(path);
+                return;
+            }
+            await Task.Delay(25);
+        }
+        AuditLog.Write("sandbox", "navigate-timeout", false, path);
+    }
+
+    /// <summary>非 UI 线程（下载守护）也能调用：把窗口叫出来并送进沙箱。</summary>
+    public void OpenInSandbox(string path)
+    {
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            try
+            {
+                RestoreFromTray();
+                await NavigateToSandboxAsync(path);
+            }
+            catch (Exception ex)
+            {
+                AuditLog.Write("sandbox", "open-failed", false, ex.Message);
+            }
+        });
+    }
+
+    /// <summary>托盘菜单：选一个文件直接送进沙箱。</summary>
+    public async Task OpenSandboxPickerAsync()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var path = NativeFileDialog.PickFile(
+                hwnd,
+                "选择要送进 OneSync 沙箱的样本",
+                "可执行文件与样本 (*.exe;*.dll;*.scr;*.com;*.bat;*.cmd;*.msi;*.sys;*.bin)",
+                "*.exe;*.dll;*.scr;*.com;*.bat;*.cmd;*.msi;*.sys;*.bin;*.*");
+            if (string.IsNullOrWhiteSpace(path)) return;
+            RestoreFromTray();
+            await NavigateToSandboxAsync(path);
+        }
+        catch (Exception ex)
+        {
+            AuditLog.Write("sandbox", "picker-failed", false, ex.Message);
+        }
     }
 
     // ================= 托盘 =================

@@ -19,12 +19,26 @@ public sealed class SandboxResult
     public string Method { get; set; } = "static";
 
     public bool Executed { get; set; }
+    public bool Blocked { get; set; }
     public string Summary { get; set; } = string.Empty;
     public List<string> Reasons { get; set; } = [];
+    public List<string> BlockReasons { get; set; } = [];
     public long ElapsedMs { get; set; }
 
     public bool IsMalicious => Verdict == "malicious";
     public bool IsSuspicious => Verdict == "suspicious";
+}
+
+/// <summary>沙箱运行期间的实时行为事件，用于在界面上实时展示进程命令、文件、注册表与网络活动。</summary>
+public sealed class SandboxEvent
+{
+    public long OffsetMs { get; set; }
+    /// <summary>status / process / file / registry / network</summary>
+    public string Category { get; set; } = "status";
+    public string Title { get; set; } = string.Empty;
+    public string Detail { get; set; } = string.Empty;
+    /// <summary>info / ok / warn / danger</summary>
+    public string Severity { get; set; } = "info";
 }
 
 /// <summary>
@@ -44,7 +58,7 @@ public static class SandboxService
     // ================= 对外入口 =================
 
     /// <summary>对磁盘上的文件做沙箱复核：PE 可执行文件真实运行，其余类型静态复核。</summary>
-    public static SandboxResult RunOnDiskFile(string path, string fileName, int timeoutMs, CancellationToken ct)
+    public static SandboxResult RunOnDiskFile(string path, string fileName, int timeoutMs, CancellationToken ct, Action<SandboxEvent>? onEvent = null)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -66,7 +80,7 @@ public static class SandboxService
             }
 
             var data = File.ReadAllBytes(path);
-            var result = RunBytes(data, fileName, timeoutMs, ct, preferDiskSource: path);
+            var result = RunBytes(data, fileName, timeoutMs, ct, preferDiskSource: path, onEvent: onEvent);
             result.ElapsedMs = sw.ElapsedMilliseconds;
             return result;
         }
@@ -81,7 +95,7 @@ public static class SandboxService
     }
 
     /// <summary>对内存里的样本字节做沙箱复核。preferDiskSource 用于告诉沙箱优先从哪里复制（避免重复写盘）。</summary>
-    public static SandboxResult RunBytes(byte[] data, string fileName, int timeoutMs, CancellationToken ct, string? preferDiskSource = null)
+    public static SandboxResult RunBytes(byte[] data, string fileName, int timeoutMs, CancellationToken ct, string? preferDiskSource = null, Action<SandboxEvent>? onEvent = null)
     {
         var sw = Stopwatch.StartNew();
         if (data.Length == 0)
@@ -112,7 +126,7 @@ public static class SandboxService
 
         try
         {
-            var dynamic = RunDynamic(data, fileName, timeoutMs, ct, preferDiskSource, sw);
+            var dynamic = RunDynamic(data, fileName, timeoutMs, ct, preferDiskSource, sw, onEvent);
             return dynamic;
         }
         catch (OperationCanceledException)
@@ -293,7 +307,7 @@ public static class SandboxService
     // ================= 动态沙箱 =================
 
     private static SandboxResult RunDynamic(byte[] data, string fileName, int timeoutMs, CancellationToken ct,
-        string? preferDiskSource, Stopwatch sw)
+        string? preferDiskSource, Stopwatch sw, Action<SandboxEvent>? onEvent = null)
     {
         // timeoutMs <= 0 表示无时间限制：一直运行到样本自己退出或用户取消。
         var unlimited = timeoutMs <= 0;
@@ -314,31 +328,90 @@ public static class SandboxService
         IntPtr hProcess = IntPtr.Zero;
         IntPtr hThread = IntPtr.Zero;
         var reasons = new List<string>();
+        var blockReasons = new List<string>();
         var score = 0;
         var executed = false;
+        var blockRequested = false;
+        string blockTitle = string.Empty;
+        string blockDetail = string.Empty;
+
+        void Emit(string category, string title, string detail, string severity = "info")
+        {
+            if (onEvent is null) return;
+            try
+            {
+                onEvent(new SandboxEvent
+                {
+                    OffsetMs = sw.ElapsedMilliseconds,
+                    Category = category,
+                    Title = title,
+                    Detail = detail,
+                    Severity = severity
+                });
+            }
+            catch
+            {
+                // 界面回调异常不影响沙箱本身运行
+            }
+        }
+
+        void TriggerBlock(string title, string detail, string reason)
+        {
+            if (blockRequested) return;
+            blockRequested = true;
+            blockTitle = title;
+            blockDetail = detail;
+            blockReasons.Add(reason);
+            Emit("block", title, detail + " · 已立即终止进程树", "danger");
+        }
 
         try
         {
-            // 1) 低完整性目录；样本直接按原路径、原工作目录启动，和正常双击运行完全一致：
-            //    依赖同目录 DLL / 资源 / 相对路径的程序不会因为被复制到临时目录而启动失败。
+            // 1) 低完整性目录；样本仍按原路径启动（窗口、命令行、文件名与双击一致），
+            //    但当前工作目录指向可写的低完整性沙箱目录：样本释放的相对路径文件会落进沙箱，
+            //    既能被实时事件流看见、触发蜜罐/批量改写阻断，也不会污染用户原目录。
             TryMarkLowIntegrity(runDir);
             string launchPath;
-            string launchWorkDir;
+            string launchWorkDir = runDir;
             if (!string.IsNullOrEmpty(preferDiskSource) && File.Exists(preferDiskSource))
             {
                 launchPath = preferDiskSource;
-                launchWorkDir = Path.GetDirectoryName(preferDiskSource) ?? runDir;
             }
             else
             {
                 File.WriteAllBytes(samplePath, data);
                 launchPath = samplePath;
-                launchWorkDir = runDir;
             }
+
+            // 防勒索蜜罐：样本如果尝试枚举/改写沙箱工作目录里的诱饵文件，立即终止进程树。
+            var canaryDir = Path.Combine(runDir, "__WG_CANARY__");
+            Directory.CreateDirectory(canaryDir);
+            var canaryFiles = new[] { "重要资料-备份.txt", "合同扫描件-勿删.txt" };
+            foreach (var canaryName in canaryFiles)
+            {
+                try
+                {
+                    File.WriteAllText(Path.Combine(canaryDir, canaryName),
+                        "WindGird OneSync canary file. Do not modify. " + Guid.NewGuid().ToString("N"));
+                }
+                catch { }
+            }
+            var canaryHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var canaryName in canaryFiles)
+            {
+                try
+                {
+                    var canaryPath = Path.Combine(canaryDir, canaryName);
+                    canaryHashes[canaryPath] = TrustStore.ComputeSha256File(canaryPath);
+                }
+                catch { }
+            }
+            var runStartedUtc = DateTime.UtcNow;
 
             // 2) 基线快照：启动项目录 + Run/RunOnce 注册表
             var startupBefore = SnapshotStartup();
             var runKeysBefore = SnapshotRunKeys();
+            Emit("status", "沙箱环境已就绪", $"Low IL 低完整性 · Job 限制 12 进程 / 512 MB · 蜜罐 Canary × {canaryHashes.Count} · 工作目录 {launchWorkDir}", "ok");
 
             // 3) Job Object：关闭即杀、进程数 / 内存上限
             job = CreateSandboxJob();
@@ -371,6 +444,7 @@ public static class SandboxService
             AllowSetForegroundWindow(rootPid);
             ResumeThread(hThread);
             executed = true;
+            Emit("process", $"执行命令 · {sampleName}", $"PID {rootPid} · {launchPath}", "info");
 
             // 5) 观察窗口
             var tree = new Dictionary<uint, string> { [rootPid] = sampleName };
@@ -382,10 +456,177 @@ public static class SandboxService
             var rootExitTick = 0L;
             var iteration = 0;
             var deadline = unlimited ? long.MaxValue : Environment.TickCount64 + timeoutMs;
+            var seenFiles = new Dictionary<string, (long Size, long LastWrite)>(StringComparer.OrdinalIgnoreCase);
+            var fileChangeTimes = new Queue<DateTime>();
+            var burstSeen = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            var lastRunKeys = new Dictionary<string, string>(runKeysBefore, StringComparer.OrdinalIgnoreCase);
+            var lastStartup = startupBefore.ToDictionary(
+                kv => kv.Key,
+                kv => new HashSet<string>(kv.Value, StringComparer.OrdinalIgnoreCase),
+                StringComparer.OrdinalIgnoreCase);
+
+            void CheckCanary()
+            {
+                foreach (var (canaryPath, beforeHash) in canaryHashes)
+                {
+                    try
+                    {
+                        if (!File.Exists(canaryPath))
+                        {
+                            TriggerBlock("蜜罐文件被删除", $"Canary 诱饵文件消失：{Path.GetFileName(canaryPath)}", "删除/篡改蜜罐文件（疑似勒索行为）");
+                            return;
+                        }
+                        var afterHash = TrustStore.ComputeSha256File(canaryPath);
+                        if (!string.Equals(afterHash, beforeHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            TriggerBlock("蜜罐文件被改写", $"Canary 诱饵文件内容发生变化：{Path.GetFileName(canaryPath)}", "改写蜜罐文件（疑似勒索加密行为）");
+                            return;
+                        }
+                    }
+                    catch
+                    {
+                        // 单次读取失败不当作篡改
+                    }
+                }
+            }
+
+            void RegisterFileChange(string fullPath, string label, FileInfo info, bool isNew, (long Size, long LastWrite) oldState)
+            {
+                if (blockRequested) return;
+                var now = DateTime.UtcNow;
+                if (!burstSeen.TryGetValue(fullPath, out var lastBurst) || (now - lastBurst).TotalMilliseconds > 500)
+                {
+                    burstSeen[fullPath] = now;
+                    fileChangeTimes.Enqueue(now);
+                }
+                while (fileChangeTimes.Count > 0 && (now - fileChangeTimes.Peek()).TotalSeconds > 2.0)
+                {
+                    fileChangeTimes.Dequeue();
+                }
+                if (fileChangeTimes.Count >= 8)
+                {
+                    TriggerBlock("阻断批量文件改写", "2 秒内检测到 " + fileChangeTimes.Count + " 次文件创建/修改，疑似批量加密或破坏行为", "批量文件快速改写（疑似勒索加密）");
+                    return;
+                }
+
+                if (isNew)
+                {
+                    Emit("file", $"创建文件 · {label}", $"{FormatBytes(info.Length)} · {fullPath}", "info");
+                }
+                else
+                {
+                    Emit("file", $"修改文件 · {label}", $"{FormatBytes(oldState.Size)} → {FormatBytes(info.Length)} · {fullPath}", "info");
+                }
+            }
+
+            void PollSandboxFiles()
+            {
+                if (blockRequested) return;
+                CheckCanary();
+                if (blockRequested) return;
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(runDir, "*", SearchOption.AllDirectories))
+                    {
+                        if (blockRequested) return;
+                        var rel = Path.GetRelativePath(runDir, f);
+                        if (string.Equals(rel, sampleName, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (rel.StartsWith("WebView2" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (rel.StartsWith("__WG_CANARY__", StringComparison.OrdinalIgnoreCase)) continue;
+                        FileInfo info;
+                        try { info = new FileInfo(f); } catch { continue; }
+                        if (!info.Exists) continue;
+                        var state = (info.Length, info.LastWriteTimeUtc.Ticks);
+                        if (!seenFiles.TryGetValue(f, out var old))
+                        {
+                            seenFiles[f] = state;
+                            RegisterFileChange(f, rel, info, true, default);
+                        }
+                        else if (old != state)
+                        {
+                            seenFiles[f] = state;
+                            RegisterFileChange(f, rel, info, false, old);
+                        }
+                    }
+
+                    // 原路径运行：同时盯住样本所在目录顶层的新增/改写文件（排除样本自身与自身日志）。
+                    if (!blockRequested && !string.Equals(launchWorkDir, runDir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var count = 0;
+                        foreach (var f in Directory.EnumerateFiles(launchWorkDir, "*", SearchOption.TopDirectoryOnly))
+                        {
+                            if (++count > 300 || blockRequested) break;
+                            if (string.Equals(Path.GetFileName(f), sampleName, StringComparison.OrdinalIgnoreCase)) continue;
+                            FileInfo info;
+                            try { info = new FileInfo(f); } catch { continue; }
+                            if (!info.Exists || info.LastWriteTimeUtc < runStartedUtc.AddSeconds(-1)) continue;
+                            var state = (info.Length, info.LastWriteTimeUtc.Ticks);
+                            if (!seenFiles.TryGetValue(f, out var old))
+                            {
+                                seenFiles[f] = state;
+                                RegisterFileChange(f, Path.GetFileName(f), info, true, default);
+                            }
+                            else if (old != state)
+                            {
+                                seenFiles[f] = state;
+                                RegisterFileChange(f, Path.GetFileName(f), info, false, old);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // 目录扫描失败不影响沙箱运行
+                }
+            }
+
+            void PollRegistry()
+            {
+                if (blockRequested) return;
+                try
+                {
+                    var nowKeys = SnapshotRunKeys();
+                    foreach (var (key, value) in nowKeys)
+                    {
+                        if (!lastRunKeys.TryGetValue(key, out var old) || !string.Equals(old, value, StringComparison.Ordinal))
+                        {
+                            lastRunKeys[key] = value;
+                            var show = value.Length > 120 ? value[..120] + "…" : value;
+                            Emit("registry", "写入自启动注册表", $"{key} = {show}", "warn");
+                            TriggerBlock("阻断自启动持久化", $"样本写入 Run/RunOnce：{key} = {show}", "写入自启动注册表");
+                            return;
+                        }
+                    }
+
+                    var nowStartup = SnapshotStartup();
+                    foreach (var (dir, after) in nowStartup)
+                    {
+                        if (!lastStartup.TryGetValue(dir, out var beforeSet))
+                        {
+                            beforeSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            lastStartup[dir] = beforeSet;
+                        }
+                        var label = dir.Contains("ProgramData", StringComparison.OrdinalIgnoreCase) ? "公共启动项" : "用户启动项";
+                        foreach (var name in after)
+                        {
+                            if (beforeSet.Add(name))
+                            {
+                                Emit("registry", $"写入启动项目录 · {label}", name, "warn");
+                                TriggerBlock("阻断启动项持久化", $"样本写入启动项目录（{label}）：{name}", "写入启动项目录");
+                                return;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // 注册表轮询失败不影响沙箱运行
+                }
+            }
 
             while (Environment.TickCount64 < deadline)
             {
-                if (ct.IsCancellationRequested)
+                if (ct.IsCancellationRequested || blockRequested)
                 {
                     break;
                 }
@@ -410,15 +651,24 @@ public static class SandboxService
                             if (pid != rootPid && !string.IsNullOrEmpty(exe))
                             {
                                 allChildren.Add(exe);
-                                if (IsSuspiciousChild(lower))
+                                var suspicious = IsSuspiciousChild(lower);
+                                if (suspicious)
                                 {
                                     suspiciousChildren.Add(exe);
+                                }
+                                var cmd = TryGetProcessCommandLine(pid);
+                                var detail = $"PID {pid} · 父进程 {ppid}" + (string.IsNullOrWhiteSpace(cmd) ? string.Empty : $" · {cmd}");
+                                Emit("process", $"执行命令 · {exe}", detail, suspicious ? "danger" : "info");
+                                if (suspicious)
+                                {
+                                    TriggerBlock("阻断可疑子进程", $"样本拉起高风险子进程 {exe}（{detail}）", $"派生高风险子进程 {exe}");
                                 }
                             }
                         }
                     }
                 }
-                while (added);
+                while (added && !blockRequested);
+                if (blockRequested) break;
 
                 // 样本是 GUI 程序时，等它的首个顶层窗口出现后正常置前（像双击启动一样），
                 // 不要让它被 WindGird 主窗口压在后面。
@@ -433,8 +683,24 @@ public static class SandboxService
                 {
                     foreach (var ep in SnapshotRemoteEndpoints(tree.Keys))
                     {
-                        remoteEndpoints.Add(ep);
+                        if (remoteEndpoints.Add(ep))
+                        {
+                            Emit("network", "发起对外连接", ep, "warn");
+                            if (IsHighRiskPort(ep))
+                            {
+                                TriggerBlock("阻断高危网络连接", $"样本连接高风险端口 {ep}", "连接高风险端口");
+                                break;
+                            }
+                        }
                     }
+                    PollSandboxFiles();
+                    if (blockRequested) break;
+                }
+
+                if (iteration > 0 && iteration % 8 == 0)
+                {
+                    PollRegistry();
+                    if (blockRequested) break;
                 }
 
                 // 根进程已退出且没有存活的子进程 → 提前结束
@@ -458,7 +724,7 @@ public static class SandboxService
                 Thread.Sleep(80);
             }
 
-            var canceled = ct.IsCancellationRequested;
+            var canceled = ct.IsCancellationRequested && !blockRequested;
 
             // 6) 收尾：杀整棵进程树
             TerminateJobObject(job, 1);
@@ -472,6 +738,17 @@ public static class SandboxService
             {
                 throw new OperationCanceledException(ct);
             }
+
+            if (!blockRequested)
+            {
+                PollSandboxFiles();
+                PollRegistry();
+            }
+            Emit("status", blockRequested ? "已阻断并终止进程树" : "样本运行结束",
+                blockRequested
+                    ? $"{blockTitle} · 已自动终止整个 Job 进程树 · 总耗时 {sw.ElapsedMilliseconds} ms"
+                    : $"低完整性进程树已收束 · 总耗时 {sw.ElapsedMilliseconds} ms",
+                blockRequested ? "danger" : "info");
 
             // 7) 行为结算
             // 7.1 子进程
@@ -535,8 +812,9 @@ public static class SandboxService
                     {
                         continue;
                     }
-                    // WebView2 运行时自己生成的数据目录不算样本释放的文件
-                    if (rel.StartsWith("WebView2" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    // WebView2 运行时自己生成的数据目录、以及沙箱自己放的 Canary 蜜罐都不算样本释放的文件
+                    if (rel.StartsWith("WebView2" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                        rel.StartsWith("__WG_CANARY__", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -574,11 +852,20 @@ public static class SandboxService
                 // ignore
             }
 
+            if (blockRequested)
+            {
+                score += 70;
+                foreach (var br in blockReasons)
+                {
+                    reasons.Insert(0, "已阻断：" + br);
+                }
+            }
+
             score = Math.Min(100, score);
-            var verdict = score >= 45 ? "malicious" : score >= 15 ? "suspicious" : "clean";
+            var verdict = blockRequested || score >= 45 ? "malicious" : score >= 15 ? "suspicious" : "clean";
             var seconds = timeoutMs / 1000.0;
             var summary = reasons.Count > 0
-                ? $"动态行为分析：{string.Join("；", reasons)}"
+                ? (blockRequested ? "实时阻断分析：" : "动态行为分析：") + string.Join("；", reasons)
                 : unlimited
                     ? "动态行为分析（无时间限制，运行至退出）：未发现子进程、对外连接、自启动写入或释放文件等异常行为"
                     : $"动态行为分析（观察 {seconds:0.#} 秒）：未发现子进程、对外连接、自启动写入或释放文件等异常行为";
@@ -589,7 +876,9 @@ public static class SandboxService
                 Score = score,
                 Method = "dynamic",
                 Executed = executed,
+                Blocked = blockRequested,
                 Reasons = reasons,
+                BlockReasons = blockReasons,
                 Summary = summary,
                 ElapsedMs = sw.ElapsedMilliseconds
             };
@@ -654,10 +943,80 @@ public static class SandboxService
         return name;
     }
 
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("0.#") + " KB";
+        if (bytes < 1024L * 1024 * 1024) return (bytes / 1024.0 / 1024.0).ToString("0.##") + " MB";
+        return (bytes / 1024.0 / 1024.0 / 1024.0).ToString("0.##") + " GB";
+    }
+
+    private static string TryGetProcessCommandLine(uint pid)
+    {
+        var h = IntPtr.Zero;
+        try
+        {
+            h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+            if (h == IntPtr.Zero) return string.Empty;
+            var status = NtQueryInformationProcess(h, 60 /* ProcessCommandLineInformation */, IntPtr.Zero, 0, out var needed);
+            if (status != unchecked((int)0xC0000004) || needed <= 0 || needed > 65536) return string.Empty;
+            var buf = Marshal.AllocHGlobal(needed);
+            try
+            {
+                status = NtQueryInformationProcess(h, 60, buf, needed, out _);
+                if (status != 0) return string.Empty;
+                var byteLength = (int)Marshal.ReadInt16(buf, 0);
+                var ptrOffset = IntPtr.Size == 8 ? 8 : 4;
+                var remotePtr = Marshal.ReadIntPtr(buf, ptrOffset);
+                if (byteLength <= 0 || remotePtr == IntPtr.Zero) return string.Empty;
+                var textBuf = Marshal.AllocHGlobal(byteLength);
+                try
+                {
+                    if (!ReadProcessMemory(h, remotePtr, textBuf, (UIntPtr)byteLength, out _)) return string.Empty;
+                    var cmd = Marshal.PtrToStringUni(textBuf, byteLength / 2);
+                    if (string.IsNullOrWhiteSpace(cmd)) return string.Empty;
+                    cmd = cmd.Replace('\0', ' ').Trim();
+                    return cmd.Length > 400 ? cmd[..400] + "…" : cmd;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(textBuf);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+        catch
+        {
+            return string.Empty;
+        }
+        finally
+        {
+            if (h != IntPtr.Zero) CloseHandle(h);
+        }
+    }
+
     private static bool IsSuspiciousChild(string lowerExe) => lowerExe is
         "cmd.exe" or "powershell.exe" or "pwsh.exe" or "wscript.exe" or "cscript.exe" or
         "mshta.exe" or "regsvr32.exe" or "rundll32.exe" or "certutil.exe" or "bitsadmin.exe" or
         "schtasks.exe" or "sc.exe" or "wmic.exe" or "curl.exe" or "taskkill.exe" or "net.exe" or "net1.exe";
+
+    private static bool IsHighRiskPort(string endpoint)
+    {
+        try
+        {
+            var idx = endpoint.LastIndexOf(':');
+            if (idx < 0 || idx + 1 >= endpoint.Length) return false;
+            if (!int.TryParse(endpoint[(idx + 1)..], out var port)) return false;
+            return port is 23 or 135 or 139 or 445 or 1337 or 2323 or 3389 or 4444 or 5555 or 6666 or 6667 or 31337;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     // ================= 注册表快照（P/Invoke，避免依赖 Microsoft.Win32.Registry 包） =================
 
@@ -1436,6 +1795,15 @@ public static class SandboxService
 
     [DllImport("kernel32.dll")]
     private static extern uint GetProcessId(IntPtr process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, IntPtr lpBuffer, UIntPtr dwSize, out UIntPtr lpNumberOfBytesRead);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr processHandle, int processInformationClass, IntPtr processInformation, int processInformationLength, out int returnLength);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);

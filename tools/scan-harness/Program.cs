@@ -273,8 +273,8 @@ try
     });
     Check("V3.2-Max 模型可切换并推理", LocalScanner.Instance.ActiveModelFileName == "availtr_v3.2_max.onnx" && r6.Summary.FilesScanned == 1 && r6.Findings.Count == 1, $"active={LocalScanner.Instance.ActiveModelFileName} score={r6.Findings.FirstOrDefault()?.Score:0.000000}");
 
-    // 切回默认（V3.2-Speedy）
-    LocalScanner.Instance.Configure("availtr_v3.2_speedy.onnx", 1);
+    // 切回默认（V3.3-Speedy）
+    LocalScanner.Instance.Configure("availtr_v3.3_speedy.onnx", 1);
 
     // ===== 8. 智能扫描范围 =====
     var roots = ScanEngine.GetSmartRoots();

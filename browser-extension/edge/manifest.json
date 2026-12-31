@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "WindGird OneSync 网页与下载防护",
-  "version": "1.1.0",
-  "description": "WindGird OneSync：导航前拦截钓鱼/恶意页面，下载前交给本机预检；全部只与 127.0.0.1:18765 通信。",
+  "version": "1.2.0",
+  "description": "WindGird OneSync：导航前拦截钓鱼/恶意页面，强力关闭广告弹窗页，下载前交给本机预检；全部只与 127.0.0.1:18765 通信。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+Ftd0PkWDCSPzQHj0ih+Gyk6njwzrcl5IZwJHs59uC4hgsWC1cDsR5qol32MKPoH45YTx3cOnsDX83uQL7z+5D09sP6d9xwpoLltBWQk1j/pc+tDoLSoQ3riFEDs+TK4MBkTKxRKK+BHWP94KB9M09lBk3Rw9Prd/kD7HbFV2Y2HfOIvxHCArRKLb6tzOfoUL2rpQ/Vtu1ihQosS6YAbxqtebEV+2AxM17PTgM/jsoVYSZG15EOS99QaJTncIWHE+wkSA5Gy0tfUmo3JUplHi0t5DIYjG5f/PrFRZw7w1fdt/rhGt5oPHMO7rxQcQp52ZhmxDQLU6w9O7/611b47yQIDAQAB",
   "permissions": [
     "downloads",

@@ -12,6 +12,15 @@ WindGird Plus is a local malware scanning client for Windows. **PE feature extra
 - **OTA source diagnostics**: update checks always report the effective source(s) (for example `GitHub` or `Gitee + GitHub`) and explain fallback when one source fails, so the source field is never empty.
 - **27H2 versioning**: main app, installer, boot loader, WPF host and UI all report `27H2`; older 1.5.x clients treat `v27H2` as a newer version.
 
+- **Download preflight 2.0**: completed downloads in the Downloads folder are scanned automatically; malicious files are quarantined and blocked, suspicious files show a "review before opening" prompt with one-click Send to Sandbox, and clean files show a passed-precheck notice; locked files are retried automatically.
+- **OneSync live blocking 2.0**: sandbox monitors rapid mass file rewrites (ransomware-like), Canary decoy tampering, Run/RunOnce persistence writes, suspicious child processes and high-risk outbound ports; a hit immediately blocks the run and terminates the whole process tree, with a "live blocked" badge.
+- **Sandbox replay and shareable report**: behavior timeline adds Replay and category filters (process/command, filesystem, registry, network); exports a standalone offline HTML review report with verdict, score ring, stats, evidence, timeline, IOC summary and print styling.
+- **Sandbox shortcuts and quarantine**: Explorer context menu adds "Open with WindGird Sandbox", the tray adds "Open file in sandbox…", `--sandbox` CLI argument is supported, and the sandbox page adds "Pick from recent downloads" plus one-click sample quarantine.
+- **Page transition animations**: main navigation switches with direction-aware slide transitions.
+- **Availtr V3.3 and V3.3-Speedy**: two new local detection models, with old V3.2 model choices migrated to the V3.3 default and threshold calibrated on 3,454 clean system PEs.
+- **Strong popup ad blocking**: closes ad popups using Chinese/English ad keywords, ad process names, popup heuristics and CTA scoring, paired with Edge extension 1.2.0 ad-domain blocking.
+- **MindUp machine learning**: five learning-strength levels (default 4), continuously tuning thresholds and ad features from scan, false-positive, confirmed-malicious and popup-block feedback.
+
 ## Release notes — V1.5.2 Beta
 
 - **Faster scans**: the signature prefilter no longer hashes every unsigned third-party file or queries the system catalog for non-system paths; trusted signature results are cached locally so repeat scans skip re-verification; signature prefilter concurrency rises from 2 to 4–12 workers and Balanced/Fast model worker counts are higher.

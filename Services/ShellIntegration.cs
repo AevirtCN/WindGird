@@ -12,11 +12,18 @@ public static class ShellIntegration
 {
     private const string VerbKey = "WindGird.Scan";
     private const string MenuText = "用 WindGird 扫描";
+    private const string SandboxVerbKey = "WindGird.Sandbox";
+    private const string SandboxMenuText = "用 WindGird 沙箱打开";
 
     private static readonly string[] VerbRoots =
     [
         @"Software\Classes\*\shell\" + VerbKey,          // 所有文件
         @"Software\Classes\Directory\shell\" + VerbKey   // 文件夹
+    ];
+
+    private static readonly string[] SandboxVerbRoots =
+    [
+        @"Software\Classes\*\shell\" + SandboxVerbKey    // 所有文件：直接送进 OneSync 沙箱
     ];
 
     public static string ExecutablePath => Path.Combine(AppContext.BaseDirectory, "WindGird.exe");
@@ -60,13 +67,48 @@ public static class ShellIntegration
             command.SetValue(null, $"\"{exe}\" --scan \"%1\"", RegistryValueKind.String);
         }
 
-        AuditLog.Write("shell", "register", true, string.Join(";", VerbRoots));
+        foreach (var root in SandboxVerbRoots)
+        {
+            using var verb = Registry.CurrentUser.CreateSubKey(root, true)
+                ?? throw new InvalidOperationException($"无法创建注册表键：HKCU\\{root}");
+            verb.SetValue(null, SandboxMenuText, RegistryValueKind.String);
+            verb.SetValue("Icon", exe, RegistryValueKind.String);
+            using var command = verb.CreateSubKey("command", true)
+                ?? throw new InvalidOperationException($"无法创建注册表键：HKCU\\{root}\\command");
+            command.SetValue(null, $"\"{exe}\" --sandbox \"%1\"", RegistryValueKind.String);
+        }
+
+        AuditLog.Write("shell", "register", true, string.Join(";", VerbRoots.Concat(SandboxVerbRoots)));
+    }
+
+    /// <summary>老用户已经注册过“用 WindGird 扫描”时，启动后补挂新的“沙箱打开”动词。</summary>
+    public static void EnsureSandboxVerb()
+    {
+        try
+        {
+            if (!IsRegistered) return;
+            var exe = ExecutablePath;
+            if (!File.Exists(exe)) return;
+            foreach (var root in SandboxVerbRoots)
+            {
+                using var verb = Registry.CurrentUser.CreateSubKey(root, true);
+                if (verb is null) continue;
+                verb.SetValue(null, SandboxMenuText, RegistryValueKind.String);
+                verb.SetValue("Icon", exe, RegistryValueKind.String);
+                using var command = verb.CreateSubKey("command", true);
+                command?.SetValue(null, $"\"{exe}\" --sandbox \"%1\"", RegistryValueKind.String);
+            }
+        }
+        catch
+        {
+            // 右键菜单只是便利入口，补挂失败不影响主程序
+        }
     }
 
     /// <summary>移除右键菜单。没注册过也不报错。</summary>
     public static void Unregister()
     {
-        foreach (var root in VerbRoots)
+        foreach (var root in VerbRoots.Concat(SandboxVerbRoots))
         {
             try
             {
@@ -79,6 +121,6 @@ public static class ShellIntegration
             }
         }
 
-        AuditLog.Write("shell", "unregister", true, string.Join(";", VerbRoots));
+        AuditLog.Write("shell", "unregister", true, string.Join(";", VerbRoots.Concat(SandboxVerbRoots)));
     }
 }

@@ -128,7 +128,7 @@
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Text="切换模型时会自动把判定阈值改成该模型的推荐工作点（V3.2 全系与 M1 默认均为 0.90），点“保存设置”生效。扫描页也可以单独切换模型与强度，两处保持同步。"
+                    <TextBlock Text="切换模型时会自动把判定阈值改成该模型的推荐工作点（V3.3 / V3.2 全系与 M1 默认均为 0.90），点“保存设置”生效。扫描页也可以单独切换模型与强度，两处保持同步。"
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -196,7 +196,7 @@
                                SpinButtonPlacementMode="Inline"
                                Value="{x:Bind ViewModel.Threshold, Mode=TwoWay}" />
 
-                    <TextBlock Text="模型输出的是恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.2-Speedy 在 3,454 个真实 Windows 系统 PE（.NET 程序集 / 原生 DLL）上零误报、EMBER 良性切片误报约 0.1% 的工作点；调低会更敏感、误报也会变多，调高更保守。"
+                    <TextBlock Text="模型输出的是恶意概率，分数 ≥ 阈值即判为恶意。默认 0.90 是 V3.3-Speedy 的工作点：官方安装程序零误报、EMBER2024 良性误报约 0.59%、检出约 94.9%；MindUp 开启时会在此基础上按你的反馈微调阈值（可在智能防护中关闭或调档）。调低会更敏感、误报也会变多，调高更保守。"
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -413,6 +413,51 @@
                 </StackPanel>
             </Border>
 
+            <!-- 27H2：弹窗广告拦截与 MindUp 机器自主学习 -->
+            <Border CornerRadius="12"
+                    Padding="20"
+                    Background="{StaticResource GlassCardBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="27H2 智能防护" FontSize="15" FontWeight="SemiBold" />
+
+                    <TextBlock Text="弹窗广告拦截（强力模式）" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ToggleSwitch Header="Windows 弹窗广告强力拦截"
+                                  OnContent="已开启：实时监听新窗口，命中广告标题/广告进程/置顶弹窗特征立即关闭；重复复活自动结束广告进程"
+                                  OffContent="已关闭：不拦截系统弹窗"
+                                  IsOn="{x:Bind ViewModel.PopupAdBlockEnabled, Mode=TwoWay}" />
+                    <TextBlock Text="{x:Bind ViewModel.PopupAdBlockStatusText, Mode=OneWay}"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="拦截范围：Windows 桌面应用弹窗 + Edge 扩展增强（自动拦截广告弹窗页/广告跳转）。系统关键进程、WindGird 自身与常见浏览器主窗口会跳过，避免误伤。默认开启，保存设置后立即生效。"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+
+                    <TextBlock Text="MindUp 机器自主学习系统" FontSize="13" FontWeight="SemiBold"
+                               Margin="0,8,0,0"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ToggleSwitch Header="启用 MindUp 机器自主学习"
+                                  OnContent="已开启：根据用户信任/隔离反馈自适应调整判定阈值，并学习广告弹窗特征"
+                                  OffContent="已关闭：不调整阈值，仅保留原有模型判定"
+                                  IsOn="{x:Bind ViewModel.MindUpEnabled, Mode=TwoWay}" />
+                    <ComboBox Header="学习强度（5 档，默认 4 档）"
+                              HorizontalAlignment="Stretch"
+                              ItemsSource="{x:Bind ViewModel.MindUpStrengthNames}"
+                              SelectedIndex="{x:Bind ViewModel.MindUpStrengthIndex, Mode=TwoWay}" />
+                    <TextBlock Text="{x:Bind ViewModel.MindUpStrengthDescription, Mode=OneWay}"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="{x:Bind ViewModel.MindUpStatusText, Mode=OneWay}"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    <TextBlock Text="5 档强度：1 档静默观察（只统计不干预）、2 档轻度、3 档标准、4 档积极推进（默认）、5 档极强进化。所有学习数据只保存在本机 %LOCALAPPDATA%\WindGird\mindup.json，不上传网络。"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                </StackPanel>
+            </Border>
+
             <!-- 外观 -->
             <Border CornerRadius="12"
                     Padding="20"
@@ -590,7 +635,7 @@
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="检测模型" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Availtr V3.2 全系 + M1（默认 V3.2-Speedy）· 1,537 维输入 · 1,974,529 参数" FontSize="12" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="Availtr V3.3-Speedy / V3.3（默认 V3.3-Speedy，保留 V3.2 全系 + M1 切换）· 1,537 维输入 · 1,974,529 参数" FontSize="12" />
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="推理后端" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -598,7 +643,7 @@
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="离线指标" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Grid.Row="3" Grid.Column="1" Text="AUC 0.99964 · theZoo 检出 96.48% · 真实系统 PE 误报 0.25%（阈值 0.90）" FontSize="12" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="V3.3 新 holdout AUC 0.9802 · 官方安装程序 0 误报 @0.90 · EMBER2024 误报 0.59% / 检出 94.90%" FontSize="12" />
 
                         <TextBlock Grid.Row="4" Grid.Column="0" Text="特征方案" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />

@@ -125,6 +125,62 @@ function notifyBlocked(name, score) {
   } catch (_) {}
 }
 
+// ===== 27H2：弹窗/广告跳转强力拦截（浏览器侧增强）=====
+const AD_HOST_SUFFIXES = [
+  'doubleclick.net', 'googlesyndication.com', 'adservice.google.com', 'googleadservices.com',
+  'adnxs.com', 'adsrvr.org', 'taboola.com', 'outbrain.com', 'popads.net', 'popcash.net',
+  'propellerads.com', 'adsterra.com', 'exoclick.com', 'juicyads.com', 'trafficjunky.com',
+  'revcontent.com', 'mgid.com', 'zedo.com', 'advertising.com', 'adform.net', 'criteo.com',
+  'pubmatic.com', 'rubiconproject.com', 'bidswitch.net', 'amazon-adsystem.com',
+  'admaven.com', 'ad-maven.com', 'adcash.com', 'clickadu.com', 'hilltopads.net',
+  'onclickads.net', 'popmyads.com', 'adskeeper.com', 'media.net', 'intellitxt.com',
+  'union.baidu.com', 'pos.baidu.com', 'cpro.baidu.com', 'adsmind.gdtimg.com'
+];
+const adBlockedTabs = new Map();
+function adHostOf(url) {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/i.test(u.protocol)) return '';
+    const h = u.hostname.toLowerCase();
+    return AD_HOST_SUFFIXES.find(s => h === s || h.endsWith('.' + s)) || '';
+  } catch (_) { return ''; }
+}
+async function blockAdTab(tabId, url, host) {
+  if (!enabled || !tabId || !host) return false;
+  const now = Date.now();
+  const last = adBlockedTabs.get(tabId);
+  if (last && now - last.at < 2500) return true;
+  adBlockedTabs.set(tabId, { url, at: now });
+  if (adBlockedTabs.size > 80) {
+    for (const [k, v] of adBlockedTabs) if (now - v.at > 30000) adBlockedTabs.delete(k);
+  }
+  try { await chrome.tabs.remove(tabId); } catch (_) {}
+  setBadge('AD', '#7c3aed');
+  try {
+    chrome.notifications.create({
+      type: 'basic', iconUrl: 'icon128.png',
+      title: 'WindGird 已拦截广告弹窗',
+      message: host + ' 是已知广告/推广域名，已自动关闭该页面。'
+    });
+  } catch (_) {}
+  return true;
+}
+if (chrome.tabs && chrome.tabs.onCreated) {
+  chrome.tabs.onCreated.addListener((tab) => {
+    if (!enabled || !tab || !tab.id) return;
+    const url = tab.pendingUrl || tab.url || '';
+    const host = adHostOf(url);
+    if (host) blockAdTab(tab.id, url, host);
+  });
+}
+if (chrome.tabs && chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (!enabled || !changeInfo || !changeInfo.url) return;
+    const host = adHostOf(changeInfo.url);
+    if (host) blockAdTab(tabId, changeInfo.url, host);
+  });
+}
+
 // ===== V1.5.0 OneSync 网页防护：导航前快速询问本机规则，命中即跳到本地拦截页 =====
 const recentNav = new Map();
 async function scanNavigation(url) {
@@ -142,6 +198,11 @@ async function scanNavigation(url) {
 if (chrome.webNavigation && chrome.webNavigation.onBeforeNavigate) {
   chrome.webNavigation.onBeforeNavigate.addListener(async (details) => {
     if (!enabled || details.frameId !== 0 || !/^https?:/i.test(details.url || '')) return;
+    const adHost = adHostOf(details.url);
+    if (adHost) {
+      blockAdTab(details.tabId, details.url, adHost);
+      return;
+    }
     const now = Date.now();
     const last = recentNav.get(details.tabId);
     if (last && last.url === details.url && now - last.at < 4000) return;

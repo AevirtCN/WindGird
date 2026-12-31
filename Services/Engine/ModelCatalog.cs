@@ -42,8 +42,8 @@ public sealed class StrengthOption
 public static class ModelCatalog
 {
     /// <summary>
-    /// V1.2.0 模型目录：以 V3.2 世代为主力（Speedy 默认），保留 V3.2 Max / Turbo / Ultra / 基础版 与 M1 供切换。
-    /// 指标来自 2026-12-21 误报审计（fp_results.json）与各模型 best 指标。
+    /// 模型目录：V3.3 世代为内置主力（Speedy 默认），新增 V3.3 全量模型，保留旧 V3.2 各档与 M1 供切换。
+    /// V3.3 指标来自 2026-12-31 新语料评估（官方安装程序 32、新良性 1,018、EMBER2024 test 68,738）。
     /// 注：本程序只对 PE 文件做模型推理，PDF 等非 PE 走叠加/熵值/沙箱检测，所以 PDF 误报率不影响此处的选型。
     /// </summary>
     public static IReadOnlyList<ModelOption> Models { get; } = new[]
@@ -51,11 +51,21 @@ public static class ModelCatalog
         new ModelOption
         {
             Id = "speedy",
-            Name = "Availtr V3.2-Speedy",
-            FileName = "availtr_v3.2_speedy.onnx",
-            Description = "V3.2 世代默认主力模型。由 Turbo 蒸馏得到，速度与检出兼顾；对真实 Windows 系统 PE（.NET 程序集与原生 DLL）零误报，对加壳、混淆、伪装型 PE 更敏感。",
-            Advice = "推荐日常使用（默认）。阈值 0.90 下：真实系统 PE 3,454 个 0 误报（最高分 0.03），EMBER 良性切片误报 0.11%–0.15%，误报 1e-3 处检出 94.2%。",
-            Metrics = "AUC 0.99937 · TPR@FPR=1e-3 94.21% · EMBER 良性误报 0.15% @0.90",
+            Name = "Availtr V3.3-Speedy",
+            FileName = "availtr_v3.3_speedy.onnx",
+            Description = "V3.3 世代默认主力模型。由 V3.3 蒸馏得到，补齐现代官方安装程序与良性 PE 训练；对软件安装程序误报大幅降低，对加壳、混淆、伪装型 PE 保持检出。",
+            Advice = "推荐日常使用（默认）。阈值 0.90 下：32 个官方安装程序全部低于 0.90（最高 0.315），新良性 holdout 误报 0.20%，EMBER2024 测试集误报 0.59%、检出 94.90%。",
+            Metrics = "AUC 0.9802（新 holdout）· EMBER 良性误报 0.59% @0.90 · 安装程序 0 误报",
+            DefaultThreshold = 0.90
+        },
+        new ModelOption
+        {
+            Id = "v3.3",
+            Name = "Availtr V3.3",
+            FileName = "availtr_v3.3.onnx",
+            Description = "V3.3 全量模型。由 V3.2 Turbo 增量训练，加入官方安装程序、PortableApps、Sysinternals、Benign-NET、Assemblage 良性与现代恶意语料。",
+            Advice = "备选全量模型。阈值 0.90 下：32 个官方安装程序全部低于 0.90（最高 0.628），新良性 holdout 误报 0.20%，EMBER2024 测试集误报 0.58%、检出 94.72%。",
+            Metrics = "AUC 0.9801（新 holdout）· EMBER 良性误报 0.58% @0.90 · 安装程序 0 误报",
             DefaultThreshold = 0.90
         },
         new ModelOption

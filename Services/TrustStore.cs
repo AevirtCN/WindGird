@@ -105,6 +105,14 @@ public static class TrustStore
             entries.Add(entry);
             Save();
             AuditLog.Write("trust", $"add {fileName}", true, $"sha256={sha256}");
+            try
+            {
+                if (score >= 0.5)
+                {
+                    WindGird.UI.Services.MindUp.MindUpService.Instance.RecordFalsePositive(fileName, score);
+                }
+            }
+            catch { }
             return entry;
         }
     }

@@ -152,6 +152,14 @@ public static class QuarantineStore
             entries.Add(entry);
             Save();
             AuditLog.Write("quarantine", $"{info.FullName} -> {id}", true, $"sha256={sha}");
+            try
+            {
+                if (score >= 0.9)
+                {
+                    WindGird.UI.Services.MindUp.MindUpService.Instance.RecordMaliciousConfirmed(info.Name, score);
+                }
+            }
+            catch { }
             return entry;
         }
     }
