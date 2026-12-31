@@ -81,20 +81,21 @@ internal static class Program
     {
         if (args.Length == 0 || !File.Exists(args[0]))
         {
-            Console.Error.WriteLine("[error] 用法: sandbox <file> [--timeout 秒]");
+            Console.Error.WriteLine("[error] 用法: sandbox <file> [--timeout 秒]（0 或省略为无限制）");
             return 2;
         }
         var path = Path.GetFullPath(args[0]);
-        var timeoutSec = 8;
+        var timeoutSec = 0;
         for (var i = 1; i < args.Length - 1; i++)
         {
-            if (args[i] == "--timeout" && int.TryParse(args[i + 1], out var t)) timeoutSec = Math.Clamp(t, 1, 60);
+            if (args[i] == "--timeout" && int.TryParse(args[i + 1], out var t)) timeoutSec = t <= 0 ? 0 : Math.Clamp(t, 1, 3600);
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var data = File.ReadAllBytes(path);
         var family = WindGird.UI.Services.Security.VirusFamilyModel.Classify(
             data, ApiStringAnalyzer.Analyze(data), EntropyAnalyzer.Analyze(data));
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec + 15));
+        using var cts = new CancellationTokenSource();
+        if (timeoutSec > 0) cts.CancelAfter(TimeSpan.FromSeconds(timeoutSec + 15));
         var result = WindGird.UI.Services.Engine.SandboxService.RunOnDiskFile(path, Path.GetFileName(path), timeoutSec * 1000, cts.Token);
         var json = JsonSerializer.Serialize(new
         {

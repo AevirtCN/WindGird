@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -294,7 +295,12 @@ public static class SandboxService
     private static SandboxResult RunDynamic(byte[] data, string fileName, int timeoutMs, CancellationToken ct,
         string? preferDiskSource, Stopwatch sw)
     {
-        timeoutMs = Math.Clamp(timeoutMs, 1500, 20000);
+        // timeoutMs <= 0 表示无时间限制：一直运行到样本自己退出或用户取消。
+        var unlimited = timeoutMs <= 0;
+        if (!unlimited)
+        {
+            timeoutMs = Math.Clamp(timeoutMs, 1500, 60000);
+        }
 
         var sandboxRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindGird", "Sandbox");
@@ -342,7 +348,7 @@ public static class SandboxService
             }
 
             // 4) 挂起方式启动：V1.1 安全强化——只允许低完整性 + 受限令牌，失败直接拒绝运行（绝不回退普通令牌）
-            if (!TryStartSuspended(launchPath, launchWorkDir, out hProcess, out hThread, out var startError))
+            if (!TryStartSuspended(launchPath, launchWorkDir, runDir, out hProcess, out hThread, out var startError))
             {
                 throw new InvalidOperationException("无法在低完整性沙箱中启动样本，已拒绝执行（fail-closed）：" + startError);
             }
@@ -375,7 +381,7 @@ public static class SandboxService
             var remoteEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rootExitTick = 0L;
             var iteration = 0;
-            var deadline = Environment.TickCount64 + timeoutMs;
+            var deadline = unlimited ? long.MaxValue : Environment.TickCount64 + timeoutMs;
 
             while (Environment.TickCount64 < deadline)
             {
@@ -529,6 +535,11 @@ public static class SandboxService
                     {
                         continue;
                     }
+                    // WebView2 运行时自己生成的数据目录不算样本释放的文件
+                    if (rel.StartsWith("WebView2" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
 
                     droppedAll++;
                     var fext = Path.GetExtension(f).ToLowerInvariant();
@@ -568,7 +579,9 @@ public static class SandboxService
             var seconds = timeoutMs / 1000.0;
             var summary = reasons.Count > 0
                 ? $"动态行为分析：{string.Join("；", reasons)}"
-                : $"动态行为分析（观察 {seconds:0.#} 秒）：未发现子进程、对外连接、自启动写入或释放文件等异常行为";
+                : unlimited
+                    ? "动态行为分析（无时间限制，运行至退出）：未发现子进程、对外连接、自启动写入或释放文件等异常行为"
+                    : $"动态行为分析（观察 {seconds:0.#} 秒）：未发现子进程、对外连接、自启动写入或释放文件等异常行为";
 
             return new SandboxResult
             {
@@ -1053,7 +1066,98 @@ public static class SandboxService
         return job;
     }
 
-    private static bool TryStartSuspended(string samplePath, string workDir, out IntPtr hProcess, out IntPtr hThread, out string error)
+    /// <summary>
+    /// 构造传给沙箱子进程的环境块：提供低完整性可写的 TEMP 与 Edge WebView2 用户数据目录，
+    /// 并自动指定已安装的 WebView2 Runtime 目录，避免需要 WebView2 的程序在沙箱里初始化失败。
+    /// </summary>
+    private static IntPtr BuildSandboxEnvironmentBlock(string runDir)
+    {
+        try
+        {
+            var tempDir = Path.Combine(runDir, "Temp");
+            var webView2DataDir = Path.Combine(runDir, "WebView2");
+            Directory.CreateDirectory(tempDir);
+            Directory.CreateDirectory(webView2DataDir);
+            TryMarkLowIntegrity(tempDir);
+            TryMarkLowIntegrity(webView2DataDir);
+
+            var vars = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+            {
+                if (entry.Key is string k && entry.Value is string v)
+                {
+                    vars[k] = v;
+                }
+            }
+
+            vars["TEMP"] = tempDir;
+            vars["TMP"] = tempDir;
+            vars["WEBVIEW2_USER_DATA_FOLDER"] = webView2DataDir;
+            var runtime = FindWebView2RuntimeFolder();
+            if (!string.IsNullOrEmpty(runtime))
+            {
+                vars["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"] = runtime;
+            }
+
+            var sb = new StringBuilder();
+            foreach (var kv in vars)
+            {
+                sb.Append(kv.Key).Append('=').Append(kv.Value).Append('\0');
+            }
+            sb.Append('\0');
+            return Marshal.StringToHGlobalUni(sb.ToString());
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>定位本机已安装的 Edge WebView2 Runtime（优先使用环境变量里显式指定的路径）。</summary>
+    private static string? FindWebView2RuntimeFolder()
+    {
+        var preset = Environment.GetEnvironmentVariable("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER");
+        if (!string.IsNullOrWhiteSpace(preset) && File.Exists(Path.Combine(preset, "msedgewebview2.exe")))
+        {
+            return preset;
+        }
+
+        var roots = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "EdgeWebView", "Application"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "EdgeWebView", "Application"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "EdgeWebView", "Application")
+        };
+
+        string? best = null;
+        var bestVersion = new Version(0, 0, 0, 0);
+        foreach (var root in roots)
+        {
+            try
+            {
+                if (!Directory.Exists(root)) continue;
+                foreach (var dir in Directory.EnumerateDirectories(root))
+                {
+                    if (!File.Exists(Path.Combine(dir, "msedgewebview2.exe"))) continue;
+                    var name = Path.GetFileName(dir);
+                    var version = Version.TryParse(name, out var parsed) ? parsed : new Version(0, 0, 0, 0);
+                    if (best is null || version > bestVersion)
+                    {
+                        best = dir;
+                        bestVersion = version;
+                    }
+                }
+            }
+            catch
+            {
+                // 某个目录不可访问时继续找其他安装位置
+            }
+        }
+
+        return best;
+    }
+
+    private static bool TryStartSuspended(string samplePath, string workDir, string runDir, out IntPtr hProcess, out IntPtr hThread, out string error)
     {
         hProcess = IntPtr.Zero;
         hThread = IntPtr.Zero;
@@ -1061,7 +1165,8 @@ public static class SandboxService
         var cmd = new StringBuilder("\"" + samplePath + "\"");
         // 可视化沙箱：不要 CREATE_NO_WINDOW —— 样本应按正常直接运行的样子显示窗口。
         const uint flags = 0x00000004u /* CREATE_SUSPENDED */ |
-                           0x00000200u /* CREATE_NEW_PROCESS_GROUP */ | 0x00004000u /* BELOW_NORMAL_PRIORITY_CLASS */;
+                           0x00000200u /* CREATE_NEW_PROCESS_GROUP */ | 0x00004000u /* BELOW_NORMAL_PRIORITY_CLASS */ |
+                           0x00000400u /* CREATE_UNICODE_ENVIRONMENT */;
         var si = new STARTUPINFOW { cb = (uint)Marshal.SizeOf<STARTUPINFOW>() };
 
         // 只允许低完整性令牌启动；绝不回退到普通令牌，防止样本以用户权限逃逸沙箱
@@ -1071,9 +1176,10 @@ public static class SandboxService
             return false;
         }
 
+        var envBlock = BuildSandboxEnvironmentBlock(runDir);
         try
         {
-            if (CreateProcessAsUserW(lowToken, null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, IntPtr.Zero, workDir, ref si, out var pi))
+            if (CreateProcessAsUserW(lowToken, null, cmd, IntPtr.Zero, IntPtr.Zero, false, flags, envBlock, workDir, ref si, out var pi))
             {
                 hProcess = pi.hProcess;
                 hThread = pi.hThread;
@@ -1086,6 +1192,7 @@ public static class SandboxService
         }
         finally
         {
+            if (envBlock != IntPtr.Zero) Marshal.FreeHGlobal(envBlock);
             CloseHandle(lowToken);
         }
     }

@@ -141,15 +141,19 @@ public sealed partial class SandboxPage : Page
     private async void RunButton_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_selectedPath) || _cts is not null) return;
-        var timeoutSec = TimeoutBox.SelectedIndex switch { 0 => 4, 2 => 12, _ => 8 };
-        _cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec + 20));
+        var timeoutSec = TimeoutBox.SelectedIndex switch { 0 => 0, 1 => 4, 2 => 8, 3 => 12, 4 => 30, _ => 0 };
+        _cts = timeoutSec > 0
+            ? new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec + 20))
+            : new CancellationTokenSource();
         BusyRing.IsActive = true;
         RunButton.IsEnabled = false;
         ExportButton.IsEnabled = false;
         TrustButton.IsEnabled = false;
         VerdictText.Text = "沙箱运行中…";
-        MetaText.Text = $"观察窗口 {timeoutSec} 秒 · 低完整性令牌 + Job Object";
-        DetailText.Text = "样本已复制到独立沙箱目录并启动，正在观察子进程、网络、自启动与落地文件…";
+        MetaText.Text = timeoutSec > 0
+            ? $"运行时限 {timeoutSec} 秒 · 低完整性令牌 + Job Object"
+            : "无时间限制 · 持续运行，点击「取消」结束 · 低完整性令牌 + Job Object";
+        DetailText.Text = "样本已按原路径启动，正在观察子进程、网络、自启动与落地文件…";
         StatusBar.IsOpen = false;
         try
         {
