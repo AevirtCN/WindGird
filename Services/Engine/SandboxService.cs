@@ -336,9 +336,9 @@ public static class SandboxService
             }
 
             // 4) 挂起方式启动：V1.1 安全强化——只允许低完整性 + 受限令牌，失败直接拒绝运行（绝不回退普通令牌）
-            if (!TryStartSuspended(samplePath, runDir, out hProcess, out hThread))
+            if (!TryStartSuspended(samplePath, runDir, out hProcess, out hThread, out var startError))
             {
-                throw new InvalidOperationException("无法在低完整性沙箱中启动样本，已拒绝执行（fail-closed）：" + Marshal.GetLastWin32Error());
+                throw new InvalidOperationException("无法在低完整性沙箱中启动样本，已拒绝执行（fail-closed）：" + startError);
             }
 
             if (!AssignProcessToJobObject(job, hProcess))
@@ -1014,17 +1014,18 @@ public static class SandboxService
         return job;
     }
 
-    private static bool TryStartSuspended(string samplePath, string workDir, out IntPtr hProcess, out IntPtr hThread)
+    private static bool TryStartSuspended(string samplePath, string workDir, out IntPtr hProcess, out IntPtr hThread, out string error)
     {
         hProcess = IntPtr.Zero;
         hThread = IntPtr.Zero;
+        error = string.Empty;
         var cmd = new StringBuilder("\"" + samplePath + "\"");
         const uint flags = 0x00000004u /* CREATE_SUSPENDED */ | 0x08000000u /* CREATE_NO_WINDOW */ |
                            0x00000200u /* CREATE_NEW_PROCESS_GROUP */ | 0x00004000u /* BELOW_NORMAL_PRIORITY_CLASS */;
         var si = new STARTUPINFOW { cb = (uint)Marshal.SizeOf<STARTUPINFOW>() };
 
         // 只允许低完整性令牌启动；绝不回退到普通令牌，防止样本以用户权限逃逸沙箱
-        var lowToken = TryCreateLowIntegrityToken();
+        var lowToken = TryCreateLowIntegrityToken(out error);
         if (lowToken == IntPtr.Zero)
         {
             return false;
@@ -1038,6 +1039,9 @@ public static class SandboxService
                 hThread = pi.hThread;
                 return true;
             }
+
+            var err = Marshal.GetLastWin32Error();
+            error = $"CreateProcessAsUser 失败（Win32 {err}：{new System.ComponentModel.Win32Exception(err).Message}）";
             return false;
         }
         finally
@@ -1046,72 +1050,69 @@ public static class SandboxService
         }
     }
 
-    private static IntPtr TryCreateLowIntegrityToken()
+    private static IntPtr TryCreateLowIntegrityToken(out string error)
     {
+        error = string.Empty;
         IntPtr hToken = IntPtr.Zero;
-        IntPtr hDup = IntPtr.Zero;
+        IntPtr restricted = IntPtr.Zero;
         IntPtr pSid = IntPtr.Zero;
+        IntPtr ptr = IntPtr.Zero;
         try
         {
             if (!OpenProcessToken(GetCurrentProcess(), 0x0001 /* ASSIGN_PRIMARY */ | 0x0002 /* DUPLICATE */ | 0x0008 /* QUERY */ | 0x0080 /* ADJUST_DEFAULT */ | 0x0100 /* ADJUST_SESSIONID */, out hToken))
             {
+                error = "OpenProcessToken 失败（Win32 " + Marshal.GetLastWin32Error() + "）";
                 return IntPtr.Zero;
             }
 
-            if (!DuplicateTokenEx(hToken, 0x02000000 /* MAXIMUM_ALLOWED */, IntPtr.Zero, 2 /* SecurityImpersonation */, 1 /* TokenPrimary */, out hDup))
+            // 必须直接从当前进程主令牌派生受限令牌：CreateProcessAsUser 只在令牌是调用方主令牌的
+            // restricted version 时才免去 SeAssignPrimaryToken 特权；先 DuplicateTokenEx 再限制会丢掉这层关系，
+            // 普通（非提权）用户下会稳定报 1314 ERROR_PRIVILEGE_NOT_HELD。
+            if (!CreateRestrictedToken(hToken, 0x00000001 /* DISABLE_MAX_PRIVILEGE */, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out restricted))
             {
+                error = "CreateRestrictedToken 失败（Win32 " + Marshal.GetLastWin32Error() + "）";
                 return IntPtr.Zero;
             }
 
             if (!ConvertStringSidToSidW("S-1-16-4096" /* Low integrity */, out pSid))
             {
-                CloseHandle(hDup);
+                error = "ConvertStringSidToSid 失败（Win32 " + Marshal.GetLastWin32Error() + "）";
                 return IntPtr.Zero;
             }
 
-            var tml = new TOKEN_MANDATORY_LABEL { Sid = pSid, Attributes = 0x00000020 /* SE_GROUP_INTEGRITY */ };
-            var size = Marshal.SizeOf<TOKEN_MANDATORY_LABEL>();
-            var ptr = Marshal.AllocHGlobal(size);
-            var ok = false;
-            try
-            {
-                Marshal.StructureToPtr(tml, ptr, false);
-                ok = SetTokenInformation(hDup, 25 /* TokenIntegrityLevel */, ptr, (uint)size);
-                if (!ok)
-                {
-                    // 有些实现要求缓冲区连带 SID 长度
-                    ok = SetTokenInformation(hDup, 25, ptr, (uint)(size + GetLengthSid(pSid)));
-                }
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
+            // TOKEN_MANDATORY_LABEL 的 SID 必须紧跟在结构体后面，缓冲区长度 = 结构体 + SID 长度
+            var structSize = Marshal.SizeOf<TOKEN_MANDATORY_LABEL>();
+            var sidLen = (int)GetLengthSid(pSid);
+            var total = structSize + sidLen;
+            ptr = Marshal.AllocHGlobal(total);
+            for (var i = 0; i < total; i++) Marshal.WriteByte(ptr, i, 0);
+            var sidAt = IntPtr.Add(ptr, structSize);
+            var sidBytes = new byte[sidLen];
+            Marshal.Copy(pSid, sidBytes, 0, sidLen);
+            Marshal.Copy(sidBytes, 0, sidAt, sidLen);
+            Marshal.WriteIntPtr(ptr, 0, sidAt);
+            Marshal.WriteInt32(ptr, IntPtr.Size, 0x00000020 /* SE_GROUP_INTEGRITY */);
 
-            if (!ok)
+            if (!SetTokenInformation(restricted, 25 /* TokenIntegrityLevel */, ptr, (uint)total))
             {
-                CloseHandle(hDup);
+                error = "SetTokenInformation(TokenIntegrityLevel) 失败（Win32 " + Marshal.GetLastWin32Error() + "）";
                 return IntPtr.Zero;
             }
 
-            // 再剥离全部特权与管理员组：即使样本利用提权漏洞，也拿不到可写的用户对象和特权。
-            if (!CreateRestrictedToken(hDup, 0x00000001 /* DISABLE_MAX_PRIVILEGE */, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out var restricted))
-            {
-                CloseHandle(hDup);
-                return IntPtr.Zero;
-            }
-
-            CloseHandle(hDup);
-            return restricted;
+            var result = restricted;
+            restricted = IntPtr.Zero;
+            return result;
         }
-        catch
+        catch (Exception ex)
         {
-            if (hDup != IntPtr.Zero) CloseHandle(hDup);
+            error = ex.Message;
             return IntPtr.Zero;
         }
         finally
         {
+            if (ptr != IntPtr.Zero) Marshal.FreeHGlobal(ptr);
             if (pSid != IntPtr.Zero) LocalFree(pSid);
+            if (restricted != IntPtr.Zero) CloseHandle(restricted);
             if (hToken != IntPtr.Zero) CloseHandle(hToken);
         }
     }
@@ -1291,7 +1292,7 @@ public static class SandboxService
     private static extern bool DuplicateTokenEx(IntPtr hExistingToken, uint dwDesiredAccess, IntPtr lpTokenAttributes,
         int impersonationLevel, int tokenType, out IntPtr phNewToken);
 
-    [DllImport("advapi32.dll", SetLastError = true)]
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool ConvertStringSidToSidW(string stringSid, out IntPtr sid);
 
     [DllImport("advapi32.dll", SetLastError = true)]
