@@ -140,7 +140,12 @@ public static class NativeFileDialog
 
             if (!allowMultiple)
             {
-                if (dialog.GetResult(out var single) >= 0 && single is not null)
+                var singleHr = dialog.GetResult(out var single);
+                if (singleHr < 0)
+                {
+                    Marshal.ThrowExceptionForHR(singleHr);
+                }
+                if (single is not null)
                 {
                     var path = GetDisplayPath(single);
                     if (!string.IsNullOrWhiteSpace(path))
@@ -151,14 +156,45 @@ public static class NativeFileDialog
                 return result;
             }
 
-            if (dialog.GetResults(out var items) < 0 || items is null)
+            // IFileOpenDialog 必须使用完整展开的 vtable 声明（不能写成 : IFileDialog 继承）。
+            // COM 互操作对导入接口的继承不会像托管接口那样自动拼接基接口槽位，
+            // 之前继承写法会让 GetResults 调到错误的虚表槽，表现为“选完文件没有任何反应”。
+            var resultsHr = dialog.GetResults(out var items);
+            if (resultsHr < 0 || items is null)
             {
-                return result;
+                // 部分 Shell 版本上 GetResults 异常时，退回到当前选中项接口。
+                var selectedHr = dialog.GetSelectedItems(out items);
+                if (selectedHr < 0 || items is null)
+                {
+                    // 最后再试一次 GetResult（多选时返回第一个选中项），避免静默丢结果。
+                    if (dialog.GetResult(out var fallbackItem) >= 0 && fallbackItem is not null)
+                    {
+                        var fallbackPath = GetDisplayPath(fallbackItem);
+                        if (!string.IsNullOrWhiteSpace(fallbackPath))
+                        {
+                            result.Add(fallbackPath);
+                        }
+                    }
+                    if (result.Count == 0)
+                    {
+                        var failHr = resultsHr < 0 ? resultsHr : selectedHr;
+                        if (failHr < 0)
+                        {
+                            Marshal.ThrowExceptionForHR(failHr);
+                        }
+                        throw new InvalidOperationException("文件对话框没有返回所选文件，请重试或改用拖放添加。");
+                    }
+                    return result;
+                }
             }
 
             try
             {
-                items.GetCount(out var count);
+                var countHr = items.GetCount(out var count);
+                if (countHr < 0)
+                {
+                    Marshal.ThrowExceptionForHR(countHr);
+                }
                 for (uint i = 0; i < count; i++)
                 {
                     if (items.GetItemAt(i, out var item) >= 0 && item is not null)
@@ -174,6 +210,23 @@ public static class NativeFileDialog
             finally
             {
                 ReleaseComObject(items);
+            }
+
+            if (result.Count == 0)
+            {
+                // 如果 GetResults 返回了空集合但窗口确实选中了文件，再用 GetResult 兜底。
+                if (dialog.GetResult(out var fallbackItem) >= 0 && fallbackItem is not null)
+                {
+                    var fallbackPath = GetDisplayPath(fallbackItem);
+                    if (!string.IsNullOrWhiteSpace(fallbackPath))
+                    {
+                        result.Add(fallbackPath);
+                    }
+                }
+                if (result.Count == 0)
+                {
+                    throw new InvalidOperationException("文件对话框未返回任何所选文件，请重试或改用拖放添加。");
+                }
             }
         }
         finally
@@ -328,11 +381,86 @@ public static class NativeFileDialog
         int SetFilter(IntPtr pFilter);
     }
 
+    // 注意：这里故意不写 : IFileDialog。C# 的 ComImport 接口继承不会可靠地
+    // 拼接 COM 虚表，必须把 IFileDialog 的全部方法按原生顺序完整展开，
+    // 然后才是 IFileOpenDialog 自己的 GetResults / GetSelectedItems。
     [ComImport]
     [Guid("d57c7288-d4ad-4768-be02-9d969532d960")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IFileOpenDialog : IFileDialog
+    private interface IFileOpenDialog
     {
+        [PreserveSig]
+        int Show(IntPtr parent);
+
+        [PreserveSig]
+        int SetFileTypes(uint cFileTypes, [MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] ComDlgFilterSpec[] rgFilterSpec);
+
+        [PreserveSig]
+        int SetFileTypeIndex(uint iFileType);
+
+        [PreserveSig]
+        int GetFileTypeIndex(out uint piFileType);
+
+        [PreserveSig]
+        int Advise(IntPtr pfde, out uint pdwCookie);
+
+        [PreserveSig]
+        int Unadvise(uint dwCookie);
+
+        [PreserveSig]
+        int SetOptions(uint fos);
+
+        [PreserveSig]
+        int GetOptions(out uint fos);
+
+        [PreserveSig]
+        int SetDefaultFolder(IntPtr psi);
+
+        [PreserveSig]
+        int SetFolder(IntPtr psi);
+
+        [PreserveSig]
+        int GetFolder(out IntPtr ppsi);
+
+        [PreserveSig]
+        int GetCurrentSelection(out IntPtr ppsi);
+
+        [PreserveSig]
+        int SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+
+        [PreserveSig]
+        int GetFileName(out IntPtr pszName);
+
+        [PreserveSig]
+        int SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+
+        [PreserveSig]
+        int SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);
+
+        [PreserveSig]
+        int SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+
+        [PreserveSig]
+        int GetResult(out IShellItem ppsi);
+
+        [PreserveSig]
+        int AddPlace(IntPtr psi, int fdap);
+
+        [PreserveSig]
+        int SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+
+        [PreserveSig]
+        int Close(int hr);
+
+        [PreserveSig]
+        int SetClientGuid(ref Guid guid);
+
+        [PreserveSig]
+        int ClearClientData();
+
+        [PreserveSig]
+        int SetFilter(IntPtr pFilter);
+
         [PreserveSig]
         int GetResults(out IShellItemArray ppenum);
 
