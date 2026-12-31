@@ -31,7 +31,7 @@ public sealed class SandboxResult
 ///
 /// 真实运行（仅 PE 可执行文件）：
 ///   · 样本复制到独立沙箱目录，目录设为低完整性（Low IL），用低完整性主令牌启动，写不了用户目录和注册表自启动；
-///   · 进程加入 Job Object：随沙箱关闭强制终止、最多 12 个进程、512MB 内存、禁止切桌面 / 改显示设置 / 读写剪贴板；
+///   · 进程加入 Job Object：随沙箱关闭强制终止、最多 12 个进程、512MB 内存；窗口、桌面和剪贴板按正常程序处理，不屏蔽 UI；
 ///   · 观察窗口内轮询：子进程树、对外 TCP 连接、启动项目录、Run/RunOnce 注册表键、沙箱目录内释放的文件、自删除；
 ///   · 窗口结束强制终止整个进程树并清理目录，按行为评分给出 恶意 / 可疑 / 干净。
 /// 非 PE（图片 / PDF / Office 宏 / 未知文件）只做静态复核：高危 API 字符串、宏自动执行特征、熵值。
@@ -313,22 +313,28 @@ public static class SandboxService
 
         try
         {
-            // 1) 低完整性目录 + 样本落地
+            // 1) 低完整性目录；样本直接按原路径、原工作目录启动，和正常双击运行完全一致：
+            //    依赖同目录 DLL / 资源 / 相对路径的程序不会因为被复制到临时目录而启动失败。
             TryMarkLowIntegrity(runDir);
+            string launchPath;
+            string launchWorkDir;
             if (!string.IsNullOrEmpty(preferDiskSource) && File.Exists(preferDiskSource))
             {
-                File.Copy(preferDiskSource, samplePath, overwrite: true);
+                launchPath = preferDiskSource;
+                launchWorkDir = Path.GetDirectoryName(preferDiskSource) ?? runDir;
             }
             else
             {
                 File.WriteAllBytes(samplePath, data);
+                launchPath = samplePath;
+                launchWorkDir = runDir;
             }
 
             // 2) 基线快照：启动项目录 + Run/RunOnce 注册表
             var startupBefore = SnapshotStartup();
             var runKeysBefore = SnapshotRunKeys();
 
-            // 3) Job Object：关闭即杀、进程数 / 内存上限、UI 限制
+            // 3) Job Object：关闭即杀、进程数 / 内存上限
             job = CreateSandboxJob();
             if (job == IntPtr.Zero)
             {
@@ -336,7 +342,7 @@ public static class SandboxService
             }
 
             // 4) 挂起方式启动：V1.1 安全强化——只允许低完整性 + 受限令牌，失败直接拒绝运行（绝不回退普通令牌）
-            if (!TryStartSuspended(samplePath, runDir, out hProcess, out hThread, out var startError))
+            if (!TryStartSuspended(launchPath, launchWorkDir, out hProcess, out hThread, out var startError))
             {
                 throw new InvalidOperationException("无法在低完整性沙箱中启动样本，已拒绝执行（fail-closed）：" + startError);
             }
@@ -354,11 +360,16 @@ public static class SandboxService
             }
 
             var rootPid = GetProcessId(hProcess);
+            // 让样本进程拥有和正常双击启动一样的置前权限：否则样本窗口会被 WindGird 主窗口压在后面，
+            // 看起来就像“沙箱里什么也没显示”。
+            AllowSetForegroundWindow(rootPid);
             ResumeThread(hThread);
             executed = true;
 
             // 5) 观察窗口
             var tree = new Dictionary<uint, string> { [rootPid] = sampleName };
+            var broughtSampleWindowToFront = false;
+            var bringWindowDeadline = Environment.TickCount64 + 3000;
             var suspiciousChildren = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var allChildren = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var remoteEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -402,6 +413,14 @@ public static class SandboxService
                     }
                 }
                 while (added);
+
+                // 样本是 GUI 程序时，等它的首个顶层窗口出现后正常置前（像双击启动一样），
+                // 不要让它被 WindGird 主窗口压在后面。
+                if (!broughtSampleWindowToFront && Environment.TickCount64 < bringWindowDeadline &&
+                    TryBringSampleWindowToFront(tree.Keys))
+                {
+                    broughtSampleWindowToFront = true;
+                }
 
                 // 网络连接：采样频率低一点
                 if (iteration % 3 == 0)
@@ -533,7 +552,7 @@ public static class SandboxService
 
             try
             {
-                if (!File.Exists(samplePath))
+                if (!File.Exists(launchPath))
                 {
                     score += 20;
                     reasons.Add("样本运行后自删除");
@@ -950,6 +969,42 @@ public static class SandboxService
 
     // ================= 进程启动（低完整性 / Job） =================
 
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    /// <summary>找到样本进程树的第一个可见主窗口，把它正常置前（不置顶、不改尺寸位置）。</summary>
+    private static bool TryBringSampleWindowToFront(ICollection<uint> pids)
+    {
+        var target = IntPtr.Zero;
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h))
+            {
+                return true;
+            }
+            if (GetWindow(h, 4 /* GW_OWNER */) != IntPtr.Zero)
+            {
+                return true;
+            }
+            GetWindowThreadProcessId(h, out var pid);
+            if (pid == 0 || !pids.Contains(pid) || GetWindowTextLengthW(h) == 0)
+            {
+                return true;
+            }
+            target = h;
+            return false;
+        }, IntPtr.Zero);
+
+        if (target == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        SetWindowPos(target, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0,
+            0x0001 /* SWP_NOSIZE */ | 0x0002 /* SWP_NOMOVE */ | 0x0040 /* SWP_SHOWWINDOW */);
+        SetForegroundWindow(target);
+        return true;
+    }
+
     private static IntPtr CreateSandboxJob()
     {
         var job = CreateJobObjectW(IntPtr.Zero, null);
@@ -991,25 +1046,9 @@ public static class SandboxService
             Marshal.FreeHGlobal(ptr);
         }
 
-        // UI 限制单独设置（JobObjectBasicUIRestrictions = 4）：禁剪贴板、禁切桌面、禁改显示设置等
-        var uiSize = Marshal.SizeOf<JOBOBJECT_BASIC_UI_RESTRICTIONS>();
-        var uiPtr = Marshal.AllocHGlobal(uiSize);
-        try
-        {
-            var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS
-            {
-                UiRestrictions =
-                    0x00000001 /* HANDLES */ | 0x00000002 /* READCLIPBOARD */ | 0x00000004 /* WRITECLIPBOARD */ |
-                    0x00000008 /* SYSTEMPARAMETERS */ | 0x00000010 /* DISPLAYSETTINGS */ | 0x00000020 /* GLOBALATOMS */ |
-                    0x00000040 /* DESKTOP */ | 0x00000080 /* EXITWINDOWS */
-            };
-            Marshal.StructureToPtr(ui, uiPtr, false);
-            SetInformationJobObject(job, 4 /* JobObjectBasicUIRestrictions */, uiPtr, (uint)uiSize);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(uiPtr);
-        }
+        // 不再设置 JobObjectBasicUIRestrictions：可视化沙箱要求样本像正常直接运行一样显示窗口，
+        // 禁止访问桌面 / USER 句柄会导致 GUI 程序黑屏或无窗口，与“直接启动程序”的预期不符。
+        // 隔离仍由低完整性受限令牌 + Job 内存/进程数限制 + KILL_ON_JOB_CLOSE 保证。
 
         return job;
     }
@@ -1020,7 +1059,8 @@ public static class SandboxService
         hThread = IntPtr.Zero;
         error = string.Empty;
         var cmd = new StringBuilder("\"" + samplePath + "\"");
-        const uint flags = 0x00000004u /* CREATE_SUSPENDED */ | 0x08000000u /* CREATE_NO_WINDOW */ |
+        // 可视化沙箱：不要 CREATE_NO_WINDOW —— 样本应按正常直接运行的样子显示窗口。
+        const uint flags = 0x00000004u /* CREATE_SUSPENDED */ |
                            0x00000200u /* CREATE_NEW_PROCESS_GROUP */ | 0x00004000u /* BELOW_NORMAL_PRIORITY_CLASS */;
         var si = new STARTUPINFOW { cb = (uint)Marshal.SizeOf<STARTUPINFOW>() };
 
@@ -1256,6 +1296,30 @@ public static class SandboxService
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr h);
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLengthW(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint ResumeThread(IntPtr hThread);
