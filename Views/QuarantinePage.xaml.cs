@@ -57,6 +57,61 @@ public sealed partial class QuarantinePage : Page
         }
     }
 
+    private async void RestoreTrustButton_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string id || string.IsNullOrEmpty(id))
+        {
+            return;
+        }
+
+        var entry = QuarantineStore.Entries.FirstOrDefault(x => x.Id == id);
+        if (entry is null)
+        {
+            ViewModel.ShowStatus("隔离区里没有这条记录。", true);
+            ViewModel.Reload();
+            return;
+        }
+
+        var ok = await DangerActionGuard.ConfirmAsync(
+            XamlRoot,
+            "确认恢复到信任区？",
+            $"将还原「{entry.FileName}」到原路径，并自动把该文件的 SHA-256 加入信任区。\n加入信任区后，扫描和实时防护会按信任策略直接放行这个文件；请确认它确实来自可信来源。");
+
+        if (!ok)
+        {
+            return;
+        }
+
+        try
+        {
+            var restoredPath = QuarantineStore.Restore(id, out _);
+            AuditLog.Write("quarantine", "restore", true, restoredPath);
+            ViewModel.Reload();
+
+            try
+            {
+                TrustStore.Add(
+                    entry.Sha256,
+                    restoredPath,
+                    Path.GetFileName(restoredPath),
+                    entry.Score,
+                    "从隔离区恢复到信任区");
+                AuditLog.Write("trust", $"restore+trust {Path.GetFileName(restoredPath)}", true, $"sha256={entry.Sha256}");
+                ViewModel.ShowStatus($"已还原到：{restoredPath}，并已加入信任区。", false);
+            }
+            catch (Exception trustEx)
+            {
+                AuditLog.Write("trust", "restore+trust", false, trustEx.Message);
+                ViewModel.ShowStatus($"文件已还原到：{restoredPath}，但加入信任区失败：{trustEx.Message}", true);
+            }
+        }
+        catch (Exception ex)
+        {
+            AuditLog.Write("quarantine", "restore", false, ex.Message);
+            ViewModel.ShowStatus($"还原失败：{ex.Message}", true);
+        }
+    }
+
     private async void DeleteButton_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is not string id || string.IsNullOrEmpty(id))

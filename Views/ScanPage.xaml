@@ -8,12 +8,13 @@
     xmlns:models="using:WindGird.UI.Models"
     mc:Ignorable="d">
 
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid Padding="24,20,24,14" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="480" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -421,6 +422,10 @@
                                   ItemsSource="{x:Bind ViewModel.Findings}"
                                   SelectedItem="{x:Bind ViewModel.SelectedFinding, Mode=TwoWay}"
                                   SelectionMode="Single"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  ScrollViewer.VerticalScrollMode="Enabled"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  ScrollViewer.HorizontalScrollMode="Disabled"
                                   Padding="6,0,6,6">
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
@@ -503,6 +508,7 @@
                     <Border Grid.Row="2" Padding="16,12" BorderThickness="0,1,0,0"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             Visibility="{x:Bind ViewModel.DetailVisibility, Mode=OneWay}">
+                        <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="8">
                             <Grid ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
@@ -641,6 +647,7 @@
                                        IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                         </StackPanel>
+                        </ScrollViewer>
                     </Border>
                 </Grid>
             </Border>
@@ -751,4 +758,5 @@
             </Grid>
         </StackPanel>
     </Grid>
+    </ScrollViewer>
 </Page>

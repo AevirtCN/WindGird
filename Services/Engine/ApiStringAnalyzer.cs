@@ -187,7 +187,9 @@ public static class ApiStringAnalyzer
     ];
 
     private const int MaxScanBytes = 16 * 1024 * 1024;
-    private const int Threshold = 12;
+    // 13 分的边界组合（如 NVIDIA 签名的 nvsvc64.dll）已被证实是误报，阈值抬到 15；
+    // 真正的注入/下载链通常在 30 分以上，仍会正常命中。
+    private const int Threshold = 15;
 
     public static ApiStringReport Analyze(ReadOnlySpan<byte> data)
     {

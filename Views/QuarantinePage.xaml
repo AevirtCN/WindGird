@@ -128,6 +128,15 @@
                                             Tag="{x:Bind Id}">
                                         <TextBlock Text="还原" FontSize="12.5" />
                                     </Button>
+                                    <Button Style="{StaticResource AccentButtonStyle}"
+                                            Click="RestoreTrustButton_Click"
+                                            Tag="{x:Bind Id}"
+                                            ToolTipService.ToolTip="解密还原到原路径，并把文件哈希加入信任区，之后不再拦截">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE73E;" FontSize="13" />
+                                            <TextBlock Text="恢复到信任区" FontSize="12.5" />
+                                        </StackPanel>
+                                    </Button>
                                     <Button Style="{StaticResource GhostButton}"
                                             Click="DeleteButton_Click"
                                             Tag="{x:Bind Id}">
