@@ -532,7 +532,8 @@ public partial class App : Application
             if (roots.Length == 0) return;
 
             var vault = Path.Combine(AppSettings.DataDirectory, "RollbackVault");
-            var guard = new Services.Security.FileTransactionGuard(vault, roots);
+            var maxVaultBytes = (long)AppSettings.Current.RollbackVaultMaxMb * 1024 * 1024;
+            var guard = new Services.Security.FileTransactionGuard(vault, roots, maxVaultBytes);
             guard.Log = msg =>
             {
                 var ransomware = msg.Contains("RANSOMWARE", StringComparison.OrdinalIgnoreCase);

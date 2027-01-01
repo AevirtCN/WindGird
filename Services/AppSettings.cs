@@ -103,6 +103,12 @@ public sealed class AppSettingsData
     public int MindUpStrength { get; set; } = 4;
 
     /// <summary>
+    /// 27H2：文件回滚保险库 RollbackVault 的容量上限（MB）。同一开机周期只保留一个会话，
+    /// 超出上限后不再把更多文件镜像进基线，避免反复启动或大目录把磁盘写满。默认 1024 MB。
+    /// </summary>
+    public int RollbackVaultMaxMb { get; set; } = 1024;
+
+    /// <summary>
     /// V1.4.1：检测到 ClassIsland 顶部主栏时，WindGird 流体云自动下移到其下方避让。
     /// 不接管、不隐藏、不修改 ClassIsland。
     /// </summary>
@@ -324,6 +330,7 @@ public static class AppSettings
 
         c.InferenceStrength = WgCompat.Clamp(c.InferenceStrength, 0, 2);
         c.MindUpStrength = WgCompat.Clamp(c.MindUpStrength, 1, 5);
+        c.RollbackVaultMaxMb = WgCompat.Clamp(c.RollbackVaultMaxMb, 64, 4096);
         c.SandboxTimeoutSeconds = WgCompat.Clamp(c.SandboxTimeoutSeconds, 2, 20);
 
         c.BackgroundOpacity = double.IsNaN(c.BackgroundOpacity) ? 75 : WgCompat.Clamp(c.BackgroundOpacity, 0, 100);

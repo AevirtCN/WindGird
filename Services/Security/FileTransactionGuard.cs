@@ -41,14 +41,18 @@ public sealed class FileTransactionGuard : IDisposable
     private const int WindowMs = 1000;
     private const int DebounceMs = 2000;
     private const long MaxBaselineFileBytes = 64L * 1024 * 1024;
-    private const long MaxTotalBaselineBytes = 1024L * 1024 * 1024;
+    private const long DefaultMaxVaultBytes = 1024L * 1024 * 1024;
+    private const long MinVaultBytes = 64L * 1024 * 1024;
+    private const long MaxVaultBytesLimit = 4L * 1024 * 1024 * 1024;
     private const int MaxBaselineFiles = 20000;
     private const double HighEntropy = 7.20;
     private const int SampleBytes = 64 * 1024;
 
     private readonly string _vaultRoot;
     private readonly string[] _roots;
+    private readonly long _maxVaultBytes;
     private readonly object _gate = new();
+    private readonly object _vaultGate = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly Dictionary<string, DateTime> _recentTouch = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _recentDelete = new(StringComparer.OrdinalIgnoreCase);
@@ -64,13 +68,14 @@ public sealed class FileTransactionGuard : IDisposable
     private DateTime _lastIncidentUtc = DateTime.MinValue;
     private DateTime _lastDeletionBurstUtc = DateTime.MinValue;
 
-    public FileTransactionGuard(string vaultRoot, IEnumerable<string> protectedRoots)
+    public FileTransactionGuard(string vaultRoot, IEnumerable<string> protectedRoots, long maxVaultBytes = DefaultMaxVaultBytes)
     {
         _vaultRoot = vaultRoot;
         _roots = protectedRoots.Where(Directory.Exists)
             .Select(Path.GetFullPath)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        _maxVaultBytes = Math.Clamp(maxVaultBytes, MinVaultBytes, MaxVaultBytesLimit);
     }
 
     public bool IsRunning => _running;
@@ -98,19 +103,25 @@ public sealed class FileTransactionGuard : IDisposable
 
         _cts = new CancellationTokenSource();
         var bootMarker = DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
-        CleanupPreviousBootSessions(bootMarker);
-        _sessionDir = Path.Combine(_vaultRoot, "session-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
+        // 同一开机周期内只保留一个会话目录并复用：旧版每次启动程序都会新建一份完整基线，
+        // 反复启动会把 RollbackVault 叠到几十 GB。这里先清理上一轮开机和同一开机的重复会话。
+        _sessionDir = PrepareSessionForBoot(bootMarker);
         Directory.CreateDirectory(Path.Combine(_sessionDir, "baseline"));
-        try
+        var sessionMeta = Path.Combine(_sessionDir, "session.json");
+        if (!File.Exists(sessionMeta))
         {
-            File.WriteAllText(Path.Combine(_sessionDir, "session.json"), JsonSerializer.Serialize(new SessionInfo
+            try
             {
-                BootMarkerUtc = bootMarker,
-                StartedUtc = DateTime.UtcNow,
-                Root = string.Join(";", _roots),
-            }));
+                File.WriteAllText(sessionMeta, JsonSerializer.Serialize(new SessionInfo
+                {
+                    BootMarkerUtc = bootMarker,
+                    StartedUtc = DateTime.UtcNow,
+                    Root = string.Join(";", _roots),
+                }));
+            }
+            catch { }
         }
-        catch { }
+        RefreshBaselineStats();
 
         _running = true;
         foreach (var root in _roots)
@@ -153,63 +164,165 @@ public sealed class FileTransactionGuard : IDisposable
 
     public void Dispose() => Stop();
 
-    private void CleanupPreviousBootSessions(DateTime bootMarkerUtc)
+    private string PrepareSessionForBoot(DateTime bootMarkerUtc)
     {
+        var sameBoot = new List<(string Dir, DateTime StartedUtc)>();
         try
         {
-            if (!Directory.Exists(_vaultRoot)) return;
-            foreach (var dir in Directory.GetDirectories(_vaultRoot, "session-*"))
+            if (Directory.Exists(_vaultRoot))
             {
-                try
+                foreach (var dir in Directory.GetDirectories(_vaultRoot, "session-*"))
                 {
-                    var meta = Path.Combine(dir, "session.json");
-                    var keep = false;
-                    if (File.Exists(meta))
+                    var same = false;
+                    var started = DateTime.MinValue;
+                    try
                     {
-                        var info = JsonSerializer.Deserialize<SessionInfo>(File.ReadAllText(meta));
-                        // Same Windows boot (app was merely restarted): keep backup until actual reboot.
-                        keep = info != null && Math.Abs((info.BootMarkerUtc - bootMarkerUtc).TotalSeconds) < 120;
+                        var meta = Path.Combine(dir, "session.json");
+                        if (File.Exists(meta))
+                        {
+                            var info = JsonSerializer.Deserialize<SessionInfo>(File.ReadAllText(meta));
+                            same = info != null && Math.Abs((info.BootMarkerUtc - bootMarkerUtc).TotalSeconds) < 120;
+                            if (info != null) started = info.StartedUtc;
+                        }
                     }
-                    if (!keep) Directory.Delete(dir, true);
+                    catch { }
+
+                    if (same && Directory.Exists(Path.Combine(dir, "baseline")))
+                        sameBoot.Add((dir, started));
+                    else
+                    {
+                        TryDeleteSession(dir);
+                        Log?.Invoke($"txguard cleanup: removed stale session {Path.GetFileName(dir)}");
+                    }
                 }
-                catch { try { Directory.Delete(dir, true); } catch { } }
             }
         }
         catch (Exception ex) { Log?.Invoke("txguard cleanup: " + ex.Message); }
+
+        string? adopt = null;
+        if (sameBoot.Count > 0)
+        {
+            sameBoot.Sort((a, b) => b.StartedUtc.CompareTo(a.StartedUtc));
+            adopt = sameBoot[0].Dir;
+            for (var i = 1; i < sameBoot.Count; i++)
+            {
+                TryDeleteSession(sameBoot[i].Dir);
+                Log?.Invoke($"txguard cleanup: removed duplicate same-boot session {Path.GetFileName(sameBoot[i].Dir)}");
+            }
+        }
+
+        if (adopt != null)
+        {
+            Log?.Invoke($"txguard session: reuse {Path.GetFileName(adopt)}");
+            return adopt;
+        }
+
+        var fresh = Path.Combine(_vaultRoot, "session-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff"));
+        Directory.CreateDirectory(Path.Combine(fresh, "baseline"));
+        return fresh;
+    }
+
+    private void TryDeleteSession(string dir)
+    {
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        catch (Exception ex) { Log?.Invoke($"txguard cleanup failed: {Path.GetFileName(dir)}: {ex.Message}"); }
+    }
+
+    private void RefreshBaselineStats()
+    {
+        var bytes = 0L;
+        var count = 0;
+        try
+        {
+            foreach (var file in EnumerateFilesSafe(Path.Combine(_sessionDir, "baseline")))
+            {
+                try
+                {
+                    var fi = new FileInfo(file);
+                    if (!fi.Exists || fi.Length <= 0) continue;
+                    bytes += fi.Length;
+                    count++;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        lock (_vaultGate)
+        {
+            BaselineBytes = bytes;
+            BaselineFiles = count;
+        }
+    }
+
+    private bool TryCopyBaseline(string sourcePath, string baselinePath)
+    {
+        try
+        {
+            var fi = new FileInfo(sourcePath);
+            if (!fi.Exists || fi.Length == 0 || fi.Length > MaxBaselineFileBytes) return false;
+            lock (_vaultGate)
+            {
+                var oldLen = 0L;
+                if (File.Exists(baselinePath))
+                {
+                    try { oldLen = new FileInfo(baselinePath).Length; } catch { oldLen = 0; }
+                }
+                if (oldLen == 0 && BaselineFiles >= MaxBaselineFiles) return false;
+                var newTotal = BaselineBytes - oldLen + fi.Length;
+                if (newTotal > _maxVaultBytes) return false;
+                var parent = Path.GetDirectoryName(baselinePath);
+                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                File.Copy(sourcePath, baselinePath, true);
+                BaselineBytes = Math.Max(0, newTotal);
+                if (oldLen == 0) BaselineFiles++;
+                return true;
+            }
+        }
+        catch { return false; }
+    }
+
+    private void DeleteBaseline(string baselinePath)
+    {
+        try
+        {
+            lock (_vaultGate)
+            {
+                if (!File.Exists(baselinePath)) return;
+                var len = 0L;
+                try { len = new FileInfo(baselinePath).Length; } catch { }
+                File.Delete(baselinePath);
+                BaselineBytes = Math.Max(0, BaselineBytes - len);
+                if (len > 0) BaselineFiles = Math.Max(0, BaselineFiles - 1);
+            }
+        }
+        catch { }
     }
 
     private void SeedBaselineAsync(CancellationToken ct)
     {
-        var total = 0L;
-        var count = 0;
         foreach (var root in _roots)
         {
-            if (ct.IsCancellationRequested) break;
+            if (ct.IsCancellationRequested || BaselineFiles >= MaxBaselineFiles || BaselineBytes >= _maxVaultBytes) break;
             try
             {
                 foreach (var file in EnumerateFilesSafe(root))
                 {
-                    if (ct.IsCancellationRequested || count >= MaxBaselineFiles || total >= MaxTotalBaselineBytes) break;
+                    if (ct.IsCancellationRequested || BaselineFiles >= MaxBaselineFiles || BaselineBytes >= _maxVaultBytes) break;
                     try
                     {
-                        var fi = new FileInfo(file);
-                        if (!fi.Exists || fi.Length > MaxBaselineFileBytes || fi.Length == 0) continue;
                         var rel = RootRelative(root, file);
                         if (rel == null) continue;
                         var dst = BaselinePath(root, rel);
-                        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                        File.Copy(file, dst, true);
-                        total += fi.Length;
-                        count++;
+                        // 同一开机复用的会话已有基线，不重写也不重复占用空间。
+                        if (File.Exists(dst)) continue;
+                        TryCopyBaseline(file, dst);
                     }
                     catch { }
                 }
             }
             catch { }
         }
-        BaselineFiles = count;
-        BaselineBytes = total;
-        Log?.Invoke($"txguard baseline: {count} files, {total / (1024 * 1024)} MB");
+        Log?.Invoke($"txguard baseline: {BaselineFiles} files, {BaselineBytes / (1024 * 1024)} MB (session {Path.GetFileName(_sessionDir)})");
     }
 
     private static IEnumerable<string> EnumerateFilesSafe(string root)
@@ -399,16 +512,14 @@ public sealed class FileTransactionGuard : IDisposable
                 var baseline = BaselinePath(root, rel);
                 if (File.Exists(path))
                 {
-                    var fi = new FileInfo(path);
-                    if (fi.Length > MaxBaselineFileBytes) continue;
-                    Directory.CreateDirectory(Path.GetDirectoryName(baseline)!);
-                    File.Copy(path, baseline, true);
+                    if (new FileInfo(path).Length > MaxBaselineFileBytes) continue;
+                    TryCopyBaseline(path, baseline);
                 }
                 else
                 {
                     // Deleted file: keep its baseline in the vault until this boot ends.
                     // This makes burst deletions recoverable and lets users restore accidental deletes;
-                    // CleanupPreviousBootSessions removes the whole session on next boot.
+                    // the next boot cleanup removes the whole session.
                 }
             }
             catch { }
@@ -552,12 +663,8 @@ public sealed class FileTransactionGuard : IDisposable
                     var rel = RootRelative(root, f);
                     if (rel == null) continue;
                     var baseline = BaselinePath(root, rel);
-                    try
-                    {
-                        if (File.Exists(f)) { Directory.CreateDirectory(Path.GetDirectoryName(baseline)!); File.Copy(f, baseline, true); }
-                        else if (File.Exists(baseline)) File.Delete(baseline);
-                    }
-                    catch { }
+                    if (File.Exists(f)) TryCopyBaseline(f, baseline);
+                    else DeleteBaseline(baseline);
                 }
                 return;
             }
